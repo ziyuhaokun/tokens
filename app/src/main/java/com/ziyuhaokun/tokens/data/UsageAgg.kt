@@ -45,6 +45,21 @@ object UsageAgg {
 
     fun byModel(usage: Usage): List<Row> = rows(usage, keyOf = { it.model }, nameOf = { usage.modelName(it) })
 
+    /** Token 构成（输入 / 输出 / 缓存读 / 缓存写 / 推理），按用量降序过滤掉 0 项。 */
+    fun tokenComposition(usage: Usage): List<Row> {
+        var total = TokenBreakdown.ZERO
+        for (bucket in usage.buckets) {
+            total += bucket.breakdown
+        }
+        return listOf(
+            Row(key = "cache_read", name = "缓存读", cost = 0.0, tokens = total.cacheRead),
+            Row(key = "input", name = "输入", cost = 0.0, tokens = total.input),
+            Row(key = "output", name = "输出", cost = 0.0, tokens = total.output),
+            Row(key = "cache_write", name = "缓存写", cost = 0.0, tokens = total.cacheWrite),
+            Row(key = "reasoning", name = "推理", cost = 0.0, tokens = total.reasoning),
+        ).filter { it.tokens > 0L }.sortedByDescending { it.tokens }
+    }
+
     fun byProject(usage: Usage): List<Row> {
         val sessionsByProject = usage.sessions.groupBy { it.project }
         return rows(

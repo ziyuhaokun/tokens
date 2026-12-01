@@ -2,8 +2,6 @@ package com.ziyuhaokun.tokens.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,11 +34,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -55,15 +51,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * 热力色阶：从主题正文色派生，深色下是「灰 → 白」，浅色下是「浅灰 → 近黑」。
- * 不写死两套色值，浅色主题里也不会出现看不见的白块。
+ * 热力色阶：单色模式用桌面端同款暖白/暖炭墨色阶（chartAccent），选彩色强调色时自动跟随。
  */
 private fun heatRamp(colors: TokensColors): List<Color> = listOf(
-    colors.text.copy(alpha = 0.20f),
-    colors.text.copy(alpha = 0.38f),
-    colors.text.copy(alpha = 0.62f),
-    // 最亮一档跟随强调色：单色时就是正文色，和原来完全一致。
-    colors.accent,
+    colors.chartAccent.copy(alpha = 0.22f),
+    colors.chartAccent.copy(alpha = 0.42f),
+    colors.chartAccent.copy(alpha = 0.66f),
+    colors.chartAccent.copy(alpha = 0.94f),
 )
 
 /** 月份标签列宽：11sp 的「11月」正好放得下。 */
@@ -222,7 +216,7 @@ private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) 
     val thresholds = remember(data, metric) { thresholds(data, metric) }
     val colors = LocalTokensColors.current
     val ramp = remember(colors) { heatRamp(colors) }
-    val empty = colors.hairlineSoft
+    val empty = colors.faint
     var selected by remember { mutableStateOf<LocalDate?>(null) }
     val months = remember(data) { monthsOf(data) }
     // 标签字号随主题放大，行高和年份带也要跟着放大，否则大字号下月份会叠在一起。
@@ -415,36 +409,15 @@ private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) 
 
 @Composable
 private fun MetricSwitch(selected: YearMetric, onSelect: (YearMetric) -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Palette.Field)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        YearMetric.entries.forEach { metric ->
-            val isOn = metric == selected
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 38.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (isOn) Palette.CardTop else Color.Transparent)
-                    .then(if (isOn) Modifier.border(1.dp, Palette.Hairline, RoundedCornerShape(9.dp)) else Modifier)
-                    .semantics { this.selected = isOn }
-                    .clickable(role = Role.Tab) { if (!isOn) onSelect(metric) }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = metric.label,
-                    color = if (isOn) Palette.Text else Palette.Dim,
-                    fontSize = TokensType.Label,
-                    fontWeight = if (isOn) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
+    ModernPillSwitch(
+        options = YearMetric.entries.map { it to it.label },
+        selected = selected,
+        onSelect = onSelect,
+        monoLabel = { it == YearMetric.TOKENS },
+        minTouchHeight = 36.dp,
+        pillHeight = 24.dp,
+        horizontalPadding = 10.dp,
+    )
 }
 
 @Composable
@@ -558,11 +531,18 @@ private fun YearStats(data: YearData, metric: YearMetric) {
 
 @Composable
 private fun StatBlock(label: String, value: String, hint: String, modifier: Modifier = Modifier) {
+    val mono = remember(value) { value.none { it.code > 127 && it != '¥' && it != '—' } }
     Column(modifier = modifier) {
-        Text(label, color = Palette.Dim, fontSize = TokensType.Caption)
+        Text(label, color = Palette.Muted, fontSize = TokensType.Caption)
         Spacer(Modifier.height(3.dp))
-        // 值里常带「天」这种中文：不用等宽字体，否则空格被撑得很宽。
-        Text(value, color = Palette.Text, fontSize = TokensType.Title, fontWeight = FontWeight.Light, maxLines = 1)
+        Text(
+            text = value,
+            color = Palette.Text,
+            fontSize = TokensType.Title,
+            fontWeight = FontWeight.Light,
+            fontFamily = if (mono) NumericFont else AppFont,
+            maxLines = 1,
+        )
         Spacer(Modifier.height(2.dp))
         Text(hint, color = Palette.Dim, fontSize = TokensType.Micro)
     }

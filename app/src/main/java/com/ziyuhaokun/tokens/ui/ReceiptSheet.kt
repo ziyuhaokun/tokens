@@ -73,9 +73,9 @@ private const val PrintDurationMillis = 1100
 /** 打印时轻震的时刻（毫秒），跟 [PrintKeyframes] 里每次跳档对齐。 */
 private val PrintTicks = listOf(130L, 290L, 460L, 640L, 810L)
 
-private val Scrim = Color.Black.copy(alpha = 0.55f)
-private val ActionPill = Color(0xFF1A1A1A).copy(alpha = 0.82f)
-private val ActionPillDisabled = Color(0xFF1A1A1A).copy(alpha = 0.38f)
+private val Scrim = Color(0xFF0D1013).copy(alpha = 0.65f)
+private val ActionPill = Color(0xFF262A30).copy(alpha = 0.92f)
+private val ActionPillDisabled = Color(0xFF262A30).copy(alpha = 0.45f)
 
 /** 出纸口那条黑条的半透明度。 */
 private const val SlotAlpha = 0.6f

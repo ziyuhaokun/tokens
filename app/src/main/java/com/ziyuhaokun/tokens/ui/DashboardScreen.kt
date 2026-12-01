@@ -1,6 +1,7 @@
 package com.ziyuhaokun.tokens.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,21 +17,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ziyuhaokun.tokens.data.NumberFormats
 import com.ziyuhaokun.tokens.data.Range
 import com.ziyuhaokun.tokens.data.Usage
 import com.ziyuhaokun.tokens.data.UsageAgg
 import java.time.LocalTime
+import kotlin.math.roundToInt
+
+/** 分布卡片可切换的计量维度（对齐桌面端 ModernMetricSwitch）。 */
+private enum class DetailMetric(val label: String) {
+    COST("费用"),
+    TOKENS("Token"),
+}
 
 /** 首页要展示的全部聚合结果。按 (usage, range) 算一次，不在每次重组时重算。 */
 private class DashboardModel(
@@ -38,20 +57,15 @@ private class DashboardModel(
     val chart: ChartWindow,
     val bySource: List<UsageAgg.Row>,
     val byModel: List<UsageAgg.Row>,
+    val tokenComposition: List<UsageAgg.Row>,
     val byProject: List<UsageAgg.Row>,
-) {
-    // 排行卡只显示前几项。在模型里算一次，不要在每次重组里重新 take 出新列表（每次都是新对象，卡片就跟着白重组）。
-    val topSources: List<UsageAgg.Row> = bySource.take(6)
-    val topModels: List<UsageAgg.Row> = byModel.take(6)
-    val topProjects: List<UsageAgg.Row> = byProject.take(5)
-}
+)
 
 /** 图上实际画哪一段 + 两端标签。 */
 private class ChartWindow(
     val values: List<Double>,
     val startLabel: String,
     val endLabel: String,
-    /** 每个点对应的时间标签（按住查看时气泡里显示）。 */
     val pointLabels: List<String> = emptyList(),
 )
 
@@ -60,12 +74,12 @@ private fun buildModel(usage: Usage, range: Range): DashboardModel = DashboardMo
     chart = chartWindow(UsageAgg.trend(usage, range), range),
     bySource = UsageAgg.bySource(usage),
     byModel = UsageAgg.byModel(usage),
+    tokenComposition = UsageAgg.tokenComposition(usage),
     byProject = UsageAgg.byProject(usage),
 )
 
 /**
- * 「今天」只画到当前小时，并从第一个有用量的小时开始（桌面端「9:00 → 现在」）；
- * 否则后半天全是 0，曲线会拖一条长长的平线，末点也不在「现在」。
+ * 「今天」只画到当前小时，并从第一个有用量的小时开始（桌面端「9:00 → 现在」）。
  */
 private fun chartWindow(trend: List<UsageAgg.TrendPoint>, range: Range): ChartWindow {
     if (trend.isEmpty()) return ChartWindow(emptyList(), "", "")
@@ -99,9 +113,8 @@ fun DashboardScreen(
 ) {
     val usage = state.usage
     ScreenScaffold(refreshing = state.loading, onRefresh = onRefresh) {
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
-        // 顶部：标题 + 一级视图切换 + 设置（两个页面共用同一个头）
         ScreenHeader(
             subtitle = Fmt.handle(usage?.accountHandle),
             tab = tab,
@@ -109,9 +122,9 @@ fun DashboardScreen(
             onSettings = onSettings,
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         RangeTabs(selected = state.range, onSelect = onRange)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         if (state.error != null) {
             ErrorCard(message = state.error, staleAt = if (state.stale) state.fetchedAt else null)
@@ -124,11 +137,16 @@ fun DashboardScreen(
             val model = remember(usage, state.range) { buildModel(usage, state.range) }
             val totals = model.totals
 
-            HeroCard(range = state.range, totals = totals, chart = model.chart, loading = state.loading, onPrint = onPrint)
+            HeroCard(
+                range = state.range,
+                totals = totals,
+                chart = model.chart,
+                loading = state.loading,
+                onPrint = onPrint,
+            )
 
             Spacer(Modifier.height(TokensSpace.CardGap))
             if (isLargeText()) {
-                // 一列放两张：大字号下并排会把数字挤到换行。
                 CacheCard(cachedInput = totals.cachedInput, tokens = totals.tokens)
                 Spacer(Modifier.height(TokensSpace.CardGap))
                 ActivityCard(
@@ -155,42 +173,64 @@ fun DashboardScreen(
                 }
             }
 
+            // 分布环卡片区：对齐 vibe-usage-app ModernDetailsSection（72 格彩色刻度环 + Top3 色块行 + 可展开其余）
+            var sourceMetric by rememberSaveable { mutableStateOf(DetailMetric.COST) }
+            var modelMetric by rememberSaveable { mutableStateOf(DetailMetric.COST) }
+            var projectMetric by rememberSaveable { mutableStateOf(DetailMetric.COST) }
+
             Spacer(Modifier.height(TokensSpace.CardGap))
-            RankingCard(
-                title = "按工具",
-                rows = model.topSources,
-                hint = "${totals.sources} 个来源",
+            DistributionCard(
+                title = "工具分布",
+                rows = model.bySource,
+                metric = sourceMetric,
+                onMetric = { sourceMetric = it },
             )
 
             Spacer(Modifier.height(TokensSpace.CardGap))
-            RankingCard(
-                title = "按模型",
-                rows = model.topModels,
-                hint = "费用 / Tokens",
+            DistributionCard(
+                title = "模型分布",
+                rows = model.byModel,
+                metric = modelMetric,
+                onMetric = { modelMetric = it },
+            )
+
+            Spacer(Modifier.height(TokensSpace.CardGap))
+            DistributionCard(
+                title = "Token 构成",
+                rows = model.tokenComposition,
+                metric = DetailMetric.TOKENS,
+                onMetric = null,
             )
 
             val projects = model.byProject
             val onlyUnknown = projects.isNotEmpty() && projects.all { it.key == "unknown" }
             Spacer(Modifier.height(TokensSpace.CardGap))
-            RankingCard(
-                title = "按项目",
-                rows = model.topProjects,
-                hint = if (onlyUnknown) "服务端未收集项目名" else "费用 / Sessions",
-                showSessions = !onlyUnknown,
-                footnote = if (onlyUnknown) {
-                    "上传设置里 uploadProject 关闭时（默认），所有用量都归到 unknown。"
-                } else null,
-            )
+            if (onlyUnknown) {
+                SoftCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CardLabel("项目分布")
+                        Spacer(Modifier.weight(1f))
+                        SmallLabel("未上传项目名", color = Palette.Dim)
+                    }
+                }
+            } else {
+                DistributionCard(
+                    title = "项目分布",
+                    rows = projects,
+                    metric = projectMetric,
+                    onMetric = { projectMetric = it },
+                )
+            }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Footer(
             fetchedAt = state.fetchedAt,
             stale = state.stale,
             loading = state.loading,
             onRefresh = onRefresh,
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
     }
 }
 
@@ -203,34 +243,34 @@ private fun HeroCard(
     onPrint: () -> Unit,
 ) {
     val nf = LocalNumberFormats.current
-    val (integer, decimals) = nf.moneyParts(totals.cost)
+    val (integer, _) = nf.moneyParts(totals.cost)
     SoftCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CardLabel(range.label)
+            CardLabel("近期消耗")
             Spacer(Modifier.width(8.dp))
-            if (loading) SmallLabel("刷新中…")
+            Text(
+                text = if (loading) "刷新中…" else range.label,
+                color = Palette.Dim,
+                fontSize = TokensType.Micro,
+                fontFamily = if (!loading && range != Range.TODAY) NumericFont else AppFont,
+            )
             Spacer(Modifier.weight(1f))
-            // 把当前范围打成一张可保存 / 分享的小票。右侧贴边，点击区域仍然 44dp。
             TextAction(text = "打印小票", onClick = onPrint, modifier = Modifier.offset(x = 10.dp))
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
 
         val large = isLargeText()
-        // 大字号下金额本身不再跟着放大（不然一行放不下），正文照常放大。
         val moneySize = when {
             !large -> TokensType.Display
             isExtraLargeText() -> 32.sp
             else -> 38.sp
         }
-        // 金额整数段（含符号和千分位）到 7 个字符（例如 ¥274,240）就不再和右侧统计挤一行：
-        // 并排时左边只剩一半宽，大数字只能缩得很小。改成上下排，金额独占一整行。
         val stacked = large || integer.length >= 7
         if (stacked) {
             AnimatedBigMoney(cost = totals.cost, size = moneySize)
             SmallLabel("预估费用")
             Spacer(Modifier.height(12.dp))
-            // 两项统计放不下一行时自动折到下一行，不会被挤出卡片。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -260,8 +300,7 @@ private fun HeroCard(
             values = chart.values,
             startLabel = chart.startLabel,
             endLabel = chart.endLabel,
-            // 顶部 22dp 留给峰值标签 / 按住查看的气泡，所以比原来的 126dp 高一些，曲线本身的高度基本不变。
-            height = 146.dp,
+            height = 148.dp,
             description = trendDescription(range.label, nf, totals.cost, chart.values, chart.pointLabels),
             pointLabels = chart.pointLabels,
             formatValue = { nf.money(it) },
@@ -269,13 +308,8 @@ private fun HeroCard(
     }
 }
 
-/**
- * 大金额：数值变化时从旧值滚到新值。
- * 单独成一个 Composable：滚动时每帧重组只发生在这里，不会带动整张卡片。
- * 字号按最终金额定（见 [BigMoney] 的 sizing），滚动过程中不会忽大忽小。
- */
 @Composable
-private fun AnimatedBigMoney(cost: Double, size: androidx.compose.ui.unit.TextUnit) {
+private fun AnimatedBigMoney(cost: Double, size: TextUnit) {
     val nf = LocalNumberFormats.current
     val shown = rememberCountUp(target = cost)
     val (integer, decimals) = nf.moneyParts(shown)
@@ -292,8 +326,6 @@ private fun AnimatedBigMoney(cost: Double, size: androidx.compose.ui.unit.TextUn
 private fun CacheCard(cachedInput: Long, tokens: Long, modifier: Modifier = Modifier) {
     val nf = LocalNumberFormats.current
     val ratio = if (tokens > 0) (cachedInput.toFloat() / tokens.toFloat()) else 0f
-    // SpaceBetween：卡片被右边的活跃卡拉高时，多出来的空白均分到圆环上下，圆环不再贴顶；
-    // 没被拉高时空白为 0，间距由圆环外面的 8dp padding 保证，和原来一样。
     SoftCard(
         modifier = modifier,
         contentPadding = TokensSpace.CardPaddingCompact,
@@ -313,21 +345,23 @@ private fun CacheCard(cachedInput: Long, tokens: Long, modifier: Modifier = Modi
         }
         Row(modifier = Modifier.fillMaxWidth()) {
             Column {
-                SmallLabel("缓存读")
+                SmallLabel("缓存读", color = Palette.Dim)
                 Text(
                     text = nf.tokens(cachedInput),
                     color = Palette.TextSoft,
                     fontSize = TokensType.Value,
+                    fontWeight = FontWeight.Medium,
                     fontFamily = NumericFont,
                 )
             }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
-                SmallLabel("总计")
+                SmallLabel("总计", color = Palette.Dim)
                 Text(
                     text = nf.tokens(tokens),
                     color = Palette.TextSoft,
                     fontSize = TokensType.Value,
+                    fontWeight = FontWeight.Medium,
                     fontFamily = NumericFont,
                 )
             }
@@ -342,61 +376,311 @@ private fun ActivityCard(
     hosts: Int,
     modifier: Modifier = Modifier,
 ) {
-    SoftCard(modifier = modifier, contentPadding = TokensSpace.CardPaddingCompact) {
+    SoftCard(
+        modifier = modifier,
+        contentPadding = TokensSpace.CardPaddingCompact,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
         CardLabel("活跃")
-        Spacer(Modifier.height(12.dp))
-        // 一年的活跃时长能到「2459h 46m」：放不下就整体缩小，不再裁掉末尾的 m。
-        FitText(
-            text = Fmt.duration(activeSeconds),
-            color = Palette.Text,
-            size = if (isLargeText()) 26.sp else 32.sp,
-            letterSpacing = (-0.5).sp,
-        )
-        SmallLabel("生成耗时合计")
-        Spacer(Modifier.height(12.dp))
-        StatPair("Sessions", sessions.toString())
-        Spacer(Modifier.height(6.dp))
-        // 等宽字体里空格占一整格，数字和「台」之间不留空格。
-        StatPair("设备", "${hosts}台")
-        if (sessions == 0) {
-            Spacer(Modifier.height(10.dp))
-            SmallLabel("服务端无 sessions")
+        Column(modifier = Modifier.padding(vertical = 10.dp)) {
+            FitText(
+                text = Fmt.duration(activeSeconds),
+                color = Palette.Text,
+                size = if (isLargeText()) 26.sp else 30.sp,
+                letterSpacing = (-0.8).sp,
+            )
+            Spacer(Modifier.height(2.dp))
+            SmallLabel("生成耗时", color = Palette.Dim)
+        }
+        Column {
+            StatPair("Sessions", sessions.toString())
+            Spacer(Modifier.height(6.dp))
+            StatPair("设备", "${hosts}台")
+            if (sessions == 0) {
+                Spacer(Modifier.height(8.dp))
+                SmallLabel("服务端无 sessions", color = Palette.Dim)
+            }
+        }
+    }
+}
+
+/**
+ * 分布环卡片（移植自 vibe-usage-app ModernDetailCard）：
+ * - 标题行：左标题 + 右侧可选「费用 / Token」无框胶囊切换
+ * - 主体：标准字号左 72 格分段刻度环 + 右排行色块表；大字号自动切上下排
+ * - 色板：Top 3 用蓝 / 青 / 紫红，其余折叠为灰色「其余 N 个」可点展开
+ */
+@Composable
+private fun DistributionCard(
+    title: String,
+    rows: List<UsageAgg.Row>,
+    metric: DetailMetric,
+    onMetric: ((DetailMetric) -> Unit)?,
+) {
+    val nf = LocalNumberFormats.current
+    val colors = LocalTokensColors.current
+    val rankPalette = remember(colors) {
+        listOf(colors.rankBlue, colors.rankTeal, colors.rankMagenta)
+    }
+
+    val sorted = remember(rows, metric) {
+        val list = if (metric == DetailMetric.COST) {
+            rows.sortedWith(compareByDescending<UsageAgg.Row> { it.cost }.thenByDescending { it.tokens })
+        } else {
+            rows.sortedWith(compareByDescending<UsageAgg.Row> { it.tokens }.thenByDescending { it.cost })
+        }
+        list.filter { metricValue(it, metric) > 0.0 }
+    }
+
+    val total = remember(sorted, metric) { sorted.sumOf { metricValue(it, metric) } }
+    // 前 3 项直接分配主色；正好 4 项时全部展示（第 4 项灰），超过 4 项则第 4 行显示「其余 N 个」可展开。
+    val topCount = if (sorted.size <= 4) sorted.size else 3
+    val listed = remember(sorted, topCount) { sorted.take(topCount) }
+    val collapsed = remember(sorted, topCount) { if (sorted.size > 4) sorted.drop(3) else emptyList() }
+    val remainderTotal = remember(collapsed, metric) { collapsed.sumOf { metricValue(it, metric) } }
+
+    var expanded by remember(title, sorted) { mutableStateOf(false) }
+
+    val segments = remember(listed, collapsed, remainderTotal, rankPalette, colors.rankGray, metric) {
+        buildList {
+            listed.forEachIndexed { index, row ->
+                val swatch = rankPalette.getOrElse(index) { colors.rankGray }
+                add(RingSegment(metricValue(row, metric), swatch))
+            }
+            if (collapsed.isNotEmpty() && remainderTotal > 0.0) {
+                add(RingSegment(remainderTotal, colors.rankGray))
+            }
+        }
+    }
+
+    val centerValue = when {
+        total <= 0.0 -> "—"
+        metric == DetailMetric.COST -> formatCenterCost(total, nf)
+        else -> nf.tokens(total.toLong())
+    }
+
+    SoftCard(contentPadding = TokensSpace.CardPaddingCompact) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CardLabel(title)
+            Spacer(Modifier.weight(1f))
+            if (onMetric != null) {
+                ModernPillSwitch(
+                    options = listOf(DetailMetric.COST to "费用", DetailMetric.TOKENS to "Token"),
+                    selected = metric,
+                    onSelect = onMetric,
+                    monoLabel = { it == DetailMetric.TOKENS },
+                    minTouchHeight = 32.dp,
+                    pillHeight = 22.dp,
+                    horizontalPadding = 8.dp,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (sorted.isEmpty()) {
+            Text(
+                text = "暂无数据",
+                color = Palette.Dim,
+                fontSize = TokensType.Caption,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        } else if (isLargeText()) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                DistributionRing(
+                    segments = segments,
+                    centerValue = centerValue,
+                    centerLabel = metric.label,
+                    size = 96.dp,
+                    monoLabel = metric == DetailMetric.TOKENS,
+                )
+            }
+            DistributionRows(
+                listed = listed,
+                collapsed = collapsed,
+                remainderTotal = remainderTotal,
+                total = total,
+                metric = metric,
+                rankPalette = rankPalette,
+                graySwatch = colors.rankGray,
+                expanded = expanded,
+                onToggleExpanded = { expanded = !expanded },
+                nf = nf,
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                DistributionRing(
+                    segments = segments,
+                    centerValue = centerValue,
+                    centerLabel = metric.label,
+                    size = 88.dp,
+                    monoLabel = metric == DetailMetric.TOKENS,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    DistributionRows(
+                        listed = listed,
+                        collapsed = collapsed,
+                        remainderTotal = remainderTotal,
+                        total = total,
+                        metric = metric,
+                        rankPalette = rankPalette,
+                        graySwatch = colors.rankGray,
+                        expanded = expanded,
+                        onToggleExpanded = { expanded = !expanded },
+                        nf = nf,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun RankingCard(
-    title: String,
-    rows: List<UsageAgg.Row>,
-    hint: String? = null,
-    showSessions: Boolean = false,
-    footnote: String? = null,
+private fun DistributionRows(
+    listed: List<UsageAgg.Row>,
+    collapsed: List<UsageAgg.Row>,
+    remainderTotal: Double,
+    total: Double,
+    metric: DetailMetric,
+    rankPalette: List<Color>,
+    graySwatch: Color,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    nf: NumberFormats,
 ) {
-    val maxCost = rows.maxOfOrNull { it.cost }?.takeIf { it > 0.0 } ?: 1.0
-    SoftCard(contentPadding = TokensSpace.CardPaddingCompact) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CardLabel(title)
-            Spacer(Modifier.weight(1f))
-            if (hint != null) SmallLabel(hint)
-        }
-        Spacer(Modifier.height(4.dp))
-        if (rows.isEmpty()) {
-            Text(
-                text = "这个区间没有数据",
-                color = Palette.Dim,
-                fontSize = TokensType.Body,
-                modifier = Modifier.padding(vertical = 12.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        listed.forEachIndexed { index, row ->
+            val v = metricValue(row, metric)
+            DistributionRowItem(
+                swatch = rankPalette.getOrElse(index) { graySwatch },
+                name = row.name,
+                value = formatMetricValue(v, metric, nf),
+                share = if (total > 0.0) v / total else 0.0,
             )
-        } else {
-            rows.forEach { row ->
-                RankingRow(row = row, maxCost = maxCost, showSessions = showSessions)
+        }
+        if (collapsed.isNotEmpty()) {
+            DistributionRowItem(
+                swatch = graySwatch,
+                name = if (expanded) "收起其余 ${collapsed.size} 项" else "其余 ${collapsed.size} 项",
+                value = formatMetricValue(remainderTotal, metric, nf),
+                share = if (total > 0.0) remainderTotal / total else 0.0,
+                secondary = true,
+                onClick = onToggleExpanded,
+            )
+            if (expanded) {
+                Spacer(Modifier.height(4.dp))
+                HairlineDivider()
+                Spacer(Modifier.height(4.dp))
+                collapsed.forEach { row ->
+                    val v = metricValue(row, metric)
+                    DistributionRowItem(
+                        swatch = graySwatch,
+                        name = row.name,
+                        value = formatMetricValue(v, metric, nf),
+                        share = if (total > 0.0) v / total else 0.0,
+                    )
+                }
             }
         }
-        if (footnote != null) {
-            Spacer(Modifier.height(10.dp))
-            SmallLabel(footnote)
+    }
+}
+
+@Composable
+private fun DistributionRowItem(
+    swatch: Color,
+    name: String,
+    value: String,
+    share: Double,
+    secondary: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val shareText = formatShare(share)
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .then(
+            if (onClick != null) {
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClick = onClick)
+            } else {
+                Modifier
+            },
+        )
+        .padding(vertical = 4.dp)
+        .semantics(mergeDescendants = true) {
+            contentDescription = "$name，$value，$shareText"
         }
+
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(swatch),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = name,
+            color = if (secondary) Palette.Muted else Palette.Text,
+            fontSize = TokensType.Label,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            color = if (secondary) Palette.Muted else Palette.Text,
+            fontSize = TokensType.Label,
+            fontWeight = FontWeight.Medium,
+            fontFamily = NumericFont,
+            letterSpacing = (-0.2).sp,
+            maxLines = 1,
+        )
+        Text(
+            text = shareText,
+            color = Palette.Muted,
+            fontSize = TokensType.Micro,
+            fontFamily = NumericFont,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(34.dp),
+        )
+    }
+}
+
+private fun metricValue(row: UsageAgg.Row, metric: DetailMetric): Double =
+    if (metric == DetailMetric.COST) row.cost else row.tokens.toDouble()
+
+private fun formatMetricValue(value: Double, metric: DetailMetric, nf: NumberFormats): String =
+    if (metric == DetailMetric.COST) nf.money(value) else nf.tokens(value.toLong())
+
+/** 环心金额：超过 100 省去小数位，保证 6 位数字在 88dp 环心里依然清晰。 */
+private fun formatCenterCost(cost: Double, nf: NumberFormats): String {
+    val (integer, decimals) = nf.moneyParts(cost)
+    val digitsOnly = integer.filter { it.isDigit() }
+    return if (digitsOnly.length >= 3) integer else integer + decimals
+}
+
+private fun formatShare(share: Double): String {
+    val pct = (share * 100.0).roundToInt()
+    return when {
+        pct == 0 && share > 0.0 -> "<1%"
+        else -> "$pct%"
     }
 }
 
@@ -406,12 +690,12 @@ internal fun ErrorCard(message: String, staleAt: Long?) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(7.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(Palette.Warn),
             )
             Spacer(Modifier.width(8.dp))
-            Text(text = message, color = Palette.Warn, fontSize = TokensType.Body)
+            Text(text = message, color = Palette.Warn, fontSize = TokensType.Body, fontWeight = FontWeight.Medium)
         }
         if (staleAt != null) {
             Spacer(Modifier.height(6.dp))
@@ -419,6 +703,7 @@ internal fun ErrorCard(message: String, staleAt: Long?) {
                 text = "显示上次缓存 · ${Fmt.clock(staleAt)}",
                 color = Palette.Dim,
                 fontSize = TokensType.Caption,
+                fontFamily = NumericFont,
             )
         }
     }
@@ -428,13 +713,14 @@ internal fun ErrorCard(message: String, staleAt: Long?) {
 internal fun EmptyCard(loading: Boolean) {
     SoftCard {
         Text(
-            text = if (loading) "正在拉取…" else "没有数据",
+            text = if (loading) "正在拉取…" else "暂无数据",
             color = Palette.TextSoft,
             fontSize = TokensType.CardTitle,
+            fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "选中区间没有上传记录，或账号还没同步过。桌面端 / CLI 同步后这里会出现数据。",
+            text = "当前区间没有记录，桌面端或 CLI 同步后将自动显示。",
             color = Palette.Dim,
             fontSize = TokensType.Caption,
             lineHeight = 18.sp,
@@ -442,21 +728,22 @@ internal fun EmptyCard(loading: Boolean) {
     }
 }
 
-/** 底栏：状态点 + 更新时间，右侧刷新。也可以直接下拉页面刷新。 */
+/** 底栏：状态圆点（对齐桌面端 Modern 正常亮白、陈旧灰暗）+ 更新时间 + 刷新。 */
 @Composable
 internal fun Footer(fetchedAt: Long?, stale: Boolean, loading: Boolean, onRefresh: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(if (stale) Palette.Dim else Palette.Ok),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             text = "更新于 ${Fmt.clock(fetchedAt)} · ${Fmt.ago(fetchedAt)}",
-            color = Palette.Dim,
-            fontSize = TokensType.Caption,
+            color = Palette.Muted,
+            fontSize = TokensType.Micro,
+            fontFamily = NumericFont,
             modifier = Modifier.weight(1f),
         )
         TextAction(
@@ -468,12 +755,11 @@ internal fun Footer(fetchedAt: Long?, stale: Boolean, loading: Boolean, onRefres
 }
 
 /**
- * 趋势图给读屏用的整段描述。图本身只能靠手指按住拖动看每一天，读屏用户做不到，
- * 所以把最关键的三个数——合计、最高（哪一天）、最新——直接写进描述里。
+ * 趋势图给读屏用的整段描述。
  */
 internal fun trendDescription(
     rangeLabel: String,
-    nf: com.ziyuhaokun.tokens.data.NumberFormats,
+    nf: NumberFormats,
     total: Double,
     values: List<Double>,
     labels: List<String>,

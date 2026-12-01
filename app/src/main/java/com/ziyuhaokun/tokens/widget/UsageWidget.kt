@@ -112,15 +112,17 @@ private fun widgetPalette(mode: ThemeMode, accent: AccentChoice): WidgetPalette 
         ThemeMode.SYSTEM -> DayNightColorProvider(day = light, night = dark)
     }
 
+    val lightBar = if (accent == AccentChoice.MONO) LightTokensColors.ink else accentColor(accent, isDark = false)
+    val darkBar = if (accent == AccentChoice.MONO) DarkTokensColors.ink else accentColor(accent, isDark = true)
     return WidgetPalette(
         bg = pick(LightTokensColors.cardBottom, DarkTokensColors.cardBottom),
         primary = pick(LightTokensColors.text, DarkTokensColors.text),
         secondary = pick(LightTokensColors.muted, DarkTokensColors.muted),
         tertiary = pick(LightTokensColors.dim, DarkTokensColors.dim),
-        // 柱子只点亮有数据的那根：强调色压到 0.9 透明，没数据的用发丝线。
+        // 柱子与曲线：单色模式用桌面端同款暖白/暖炭墨色，选彩时跟随强调色。
         barActive = pick(
-            accentColor(accent, isDark = false).copy(alpha = 0.9f),
-            accentColor(accent, isDark = true).copy(alpha = 0.9f),
+            lightBar.copy(alpha = 0.9f),
+            darkBar.copy(alpha = 0.9f),
         ),
         barIdle = pick(LightTokensColors.hairline, DarkTokensColors.hairline),
     )

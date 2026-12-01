@@ -157,4 +157,17 @@ class UsageAggTest {
         assertEquals(0.5, points.sumOf { it.cost }, 1e-9)
         assertEquals(7L, points.sumOf { it.tokens })
     }
+
+    @Test
+    fun `tokenComposition groups breakdown parts sorted desc and omits zeros`() {
+        val buckets = listOf(
+            bucket("cli", input = 100, output = 40, cached = 500, cache5m = 20, cache1h = 10, reasoning = 0),
+            bucket("web", input = 50, output = 10, cached = 100, reasoning = 15),
+        )
+
+        val rows = UsageAgg.tokenComposition(usage(buckets))
+
+        assertEquals(listOf("cache_read", "input", "output", "cache_write", "reasoning"), rows.map { it.key })
+        assertEquals(listOf(600L, 150L, 50L, 30L, 15L), rows.map { it.tokens })
+    }
 }

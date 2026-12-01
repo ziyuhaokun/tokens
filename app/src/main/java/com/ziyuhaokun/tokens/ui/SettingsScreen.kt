@@ -155,7 +155,12 @@ fun SettingsScreen(
             modifier = Modifier.offset(x = (-10).dp),
         )
         Spacer(Modifier.height(6.dp))
-        Text("设置", color = Palette.Text, fontSize = TokensType.Title, fontWeight = FontWeight.Light)
+        Text(
+            text = "设置",
+            color = Palette.Text,
+            fontSize = TokensType.Title,
+            fontWeight = FontWeight.SemiBold,
+        )
 
         Spacer(Modifier.height(TokensSpace.CardGap))
 
@@ -341,7 +346,7 @@ fun SettingsScreen(
             HairlineDivider()
             ActionRow(
                 label = updateStatus,
-                valueColor = if (updateAttention) Palette.Ok else null,
+                valueColor = if (updateAttention) Palette.Amber else null,
                 enabled = !updateBusy,
             ) { onCheckUpdate() }
             HairlineDivider()
@@ -511,14 +516,16 @@ private fun WidgetPinPermissionHelp() {
     }
 }
 
+/** 对齐桌面端 SettingsSectionTitle：卡片上方正文色 SemiBold 标题。 */
 @Composable
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column {
         Text(
             text = title,
-            color = Palette.Dim,
-            fontSize = TokensType.Caption,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+            color = Palette.Text,
+            fontSize = TokensType.Label,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 6.dp),
         )
         SoftCard(contentPadding = TokensSpace.CardPaddingCompact) { content() }
     }
@@ -569,7 +576,7 @@ private fun ActionRow(label: String, valueColor: Color? = null, enabled: Boolean
     }
 }
 
-/** 一行分段选择器，选中项用强调色描边。每段点击高度 36dp。 */
+/** 一行分段选择器（对齐桌面端 SettingsSegmented）：无外框，选中项点亮 10% 透明胶囊底。 */
 @Composable
 private fun <T> SegmentedRow(
     options: List<Pair<T, String>>,
@@ -578,21 +585,13 @@ private fun <T> SegmentedRow(
     /** 需要知道「从哪儿点的」时传入（主题切换的圆形揭开用）。 */
     onSelectAt: ((T, Offset) -> Unit)? = null,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         options.forEach { (value, label) ->
             val isOn = value == selected
-            val shape = RoundedCornerShape(9.dp)
             var center by remember { mutableStateOf(Offset.Zero) }
             Box(
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .clip(shape)
-                    .background(if (isOn) Palette.Field else Color.Transparent)
-                    .border(
-                        width = 1.dp,
-                        color = if (isOn) Palette.Accent.copy(alpha = 0.55f) else Color.Transparent,
-                        shape = shape,
-                    )
+                    .heightIn(min = 38.dp)
                     .onGloballyPositioned { coords ->
                         val topLeft = coords.positionInWindow()
                         center = topLeft + Offset(coords.size.width / 2f, coords.size.height / 2f)
@@ -600,18 +599,27 @@ private fun <T> SegmentedRow(
                     .semantics { this.selected = isOn }
                     .clickable(role = Role.Tab) {
                         if (isOn) return@clickable
-                        // 有「带位置」的回调就只走它，避免同一个动作触发两次。
                         if (onSelectAt != null) onSelectAt(value, center) else onSelect(value)
-                    }
-                    .padding(horizontal = 12.dp),
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    color = if (isOn) Palette.Text else Palette.Dim,
-                    fontSize = TokensType.Label,
-                    fontWeight = if (isOn) FontWeight.Medium else FontWeight.Normal,
-                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 28.dp)
+                        .clip(CircleShape)
+                        .background(if (isOn) Palette.Chip else Color.Transparent)
+                        .padding(horizontal = 11.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isOn) Palette.Text else Palette.Muted,
+                        fontSize = TokensType.Caption,
+                        fontWeight = if (isOn) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
@@ -640,7 +648,13 @@ private fun RateField(rate: Double, onCommit: (Double) -> Unit) {
     fun commit() {
         if (valid && parsed != rate) onCommit(parsed!!)
     }
-    val shape = RoundedCornerShape(8.dp)
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(6.dp)
+    val borderColor = when {
+        !valid -> Palette.Warn
+        focused -> Palette.Text.copy(alpha = 0.45f)
+        else -> Color.Transparent
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("1 USD =", color = Palette.Dim, fontSize = TokensType.Label, fontFamily = NumericFont)
         Spacer(Modifier.width(8.dp))
@@ -665,12 +679,15 @@ private fun RateField(rate: Double, onCommit: (Double) -> Unit) {
             cursorBrush = SolidColor(Palette.Text),
             modifier = Modifier
                 .width(84.dp)
-                .heightIn(min = 40.dp)
+                .heightIn(min = 38.dp)
                 .clip(shape)
                 .background(Palette.Field)
-                .border(1.dp, if (valid) Palette.Hairline else Palette.Warn, shape)
-                .padding(horizontal = 10.dp, vertical = 9.dp)
-                .onFocusChanged { if (!it.isFocused) commit() }
+                .border(1.5.dp, borderColor, shape)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (!it.isFocused) commit()
+                }
                 .semantics { contentDescription = "人民币汇率，1 美元兑 $text 人民币" },
         )
         Spacer(Modifier.width(8.dp))

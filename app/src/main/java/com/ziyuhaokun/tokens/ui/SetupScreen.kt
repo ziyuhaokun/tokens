@@ -4,7 +4,6 @@
 
 package com.ziyuhaokun.tokens.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,12 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -94,8 +93,8 @@ fun SetupScreen(
         Text(
             text = "Tokens",
             color = Palette.Text,
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Light,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.5).sp,
         )
         Spacer(Modifier.height(6.dp))
@@ -114,19 +113,19 @@ fun SetupScreen(
                     Button(
                         onClick = onLogin,
                         enabled = login !is LoginPhase.Starting,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Palette.Text,
-                            contentColor = Palette.Bg,
-                            disabledContainerColor = Palette.Hairline,
+                            contentColor = Palette.ProminentLabel,
+                            disabledContainerColor = Palette.Chip,
                             disabledContentColor = Palette.Dim,
                         ),
                     ) {
                         Text(
                             text = if (login is LoginPhase.Starting) "正在获取验证码…" else "登录 vibefriends.com",
                             fontSize = TokensType.Body,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -137,21 +136,20 @@ fun SetupScreen(
                         lineHeight = TokensType.Caption * 1.45f,
                     )
                     Spacer(Modifier.height(10.dp))
-                    // 次要操作用描边按钮，和上面的实心主按钮形成「一主一次」，
-                    // 不再是贴在卡片边缘的一行小字。
-                    OutlinedButton(
+                    // 次要操作对齐桌面端 SettingsButtonStyle(.normal)：无外框 10% 透明胶囊底。
+                    Button(
                         onClick = { showManual = !showManual },
                         modifier = Modifier.fillMaxWidth().height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Palette.Hairline),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = Palette.TextSoft,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Palette.Chip,
+                            contentColor = Palette.Text,
                         ),
                     ) {
                         Text(
                             text = if (showManual) "收起手动输入" else "手动输入 key",
                             fontSize = TokensType.Label,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                     if (showManual) {
@@ -216,18 +214,21 @@ private fun LoginWaiting(waiting: LoginPhase.Waiting, onCancel: () -> Unit) {
             },
             enabled = safeUri != null,
             modifier = Modifier.weight(1f).height(44.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Text, contentColor = Palette.Bg),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Palette.Text,
+                contentColor = Palette.ProminentLabel,
+            ),
         ) {
-            Text("重新打开浏览器", fontSize = TokensType.Label, fontWeight = FontWeight.Medium)
+            Text("重新打开浏览器", fontSize = TokensType.Label, fontWeight = FontWeight.SemiBold)
         }
         Button(
             onClick = onCancel,
             modifier = Modifier.weight(1f).height(44.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Field, contentColor = Palette.Text),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = Palette.Chip, contentColor = Palette.Text),
         ) {
-            Text("取消", fontSize = TokensType.Label)
+            Text("取消", fontSize = TokensType.Label, fontWeight = FontWeight.Medium)
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -384,19 +385,19 @@ fun CredentialsForm(
             enabled = !saving && (allowBlankKey || key.isNotBlank()) && normalizedUrl != null,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
+                .height(46.dp),
+            shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Palette.Text,
-                contentColor = Palette.Bg,
-                disabledContainerColor = Palette.Hairline,
+                contentColor = Palette.ProminentLabel,
+                disabledContainerColor = Palette.Chip,
                 disabledContentColor = Palette.Dim,
             ),
         ) {
             Text(
                 text = if (saving) "验证中…" else saveLabel,
                 fontSize = TokensType.Body,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             )
         }
 
@@ -421,8 +422,10 @@ fun CredentialsForm(
 
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Palette.Muted,
-    unfocusedBorderColor = Palette.Hairline,
+    focusedContainerColor = Palette.Field,
+    unfocusedContainerColor = Palette.Field,
+    focusedBorderColor = Palette.Text.copy(alpha = 0.45f),
+    unfocusedBorderColor = Palette.HairlineSoft,
     focusedTextColor = Palette.Text,
     unfocusedTextColor = Palette.Text,
     focusedLabelColor = Palette.Muted,

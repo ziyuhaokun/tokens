@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 深色：与 App 深色主题一致。 -->
-    <color name="widget_bg">#FF141619</color>
-    <color name="widget_text">#FFF2F3F5</color>
-    <color name="widget_text_dim">#FF8A9099</color>
-    <color name="widget_bar">#E6CFD3D9</color>
+    <!-- 深色：与 App 深色精密面板一致（cardBottom / text / secondaryText / warm ink）。 -->
+    <color name="widget_bg">#FF181B1F</color>
+    <color name="widget_text">#FFE7EBEE</color>
+    <color name="widget_text_dim">#80E7EBEE</color>
+    <color name="widget_bar">#E6EDE9E1</color>
 </resources>

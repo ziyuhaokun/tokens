@@ -1,6 +1,9 @@
 package com.ziyuhaokun.tokens.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,12 +11,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -66,7 +73,7 @@ fun UpdateDialog(
         onDismissRequest = onLater,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        SoftCard(modifier = Modifier.padding(horizontal = 24.dp)) {
+        SoftCard(modifier = Modifier.padding(horizontal = 24.dp), raised = true) {
             CardLabel("发现新版本")
             Spacer(Modifier.height(4.dp))
             Text(
@@ -97,14 +104,14 @@ fun UpdateDialog(
                         LinearProgressIndicator(
                             progress = { (state.downloaded.toFloat() / state.total).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
-                            color = Palette.Accent,
-                            trackColor = Palette.Hairline,
+                            color = Palette.ChartAccent,
+                            trackColor = Palette.Field,
                         )
                     } else {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            color = Palette.Accent,
-                            trackColor = Palette.Hairline,
+                            color = Palette.ChartAccent,
+                            trackColor = Palette.Field,
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -139,7 +146,7 @@ fun UpdateDialog(
                     is UpdateState.Available -> {
                         TextAction("跳过此版本", onClick = onSkip, color = Palette.Dim)
                         TextAction("稍后", onClick = onLater)
-                        TextAction("更新", onClick = onUpdate, color = Palette.Text)
+                        DialogPrimaryPill("更新", onClick = onUpdate)
                     }
 
                     is UpdateState.Downloading -> {
@@ -149,17 +156,37 @@ fun UpdateDialog(
 
                     is UpdateState.Ready -> {
                         TextAction("稍后", onClick = onLater)
-                        TextAction("安装", onClick = onInstall, color = Palette.Text)
+                        DialogPrimaryPill("安装", onClick = onInstall)
                     }
 
                     is UpdateState.Failed -> {
                         TextAction("稍后", onClick = onLater)
-                        TextAction("重试", onClick = onUpdate, color = Palette.Text)
+                        DialogPrimaryPill("重试", onClick = onUpdate)
                     }
 
                     else -> Unit
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DialogPrimaryPill(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(CircleShape)
+            .background(Palette.Text)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = Palette.ProminentLabel,
+            fontSize = TokensType.Body,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
