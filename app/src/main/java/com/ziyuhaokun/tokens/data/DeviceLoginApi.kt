@@ -98,7 +98,7 @@ class DeviceLoginApi(
         }
     }
 
-    private fun post(baseUrl: String, path: String, body: String): JSONObject {
+    private suspend fun post(baseUrl: String, path: String, body: String): JSONObject {
         val request = try {
             Request.Builder()
                 .url(baseUrl.trimEnd('/') + path)
@@ -109,7 +109,9 @@ class DeviceLoginApi(
             throw UsageApiException.Decode("服务器地址无效，检查「API 地址」")
         }
         val response = try {
-            client.newCall(request).execute()
+            client.newCall(request).awaitResponse()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: IOException) {
             throw UsageApiException.Network((e.message ?: e::class.java.simpleName).take(120))
         }

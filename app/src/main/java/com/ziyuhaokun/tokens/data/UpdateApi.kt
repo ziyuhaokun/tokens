@@ -52,7 +52,7 @@ class UpdateApi(
             .get()
             .build()
         try {
-            metaClient.newCall(request).execute().use { res ->
+            metaClient.newCall(request).awaitResponse().use { res ->
                 when {
                     res.code == 404 -> null
                     res.code == 403 || res.code == 429 -> throw UpdateException("GitHub 请求太频繁，稍后再试")
@@ -89,7 +89,7 @@ class UpdateApi(
         dest.parentFile?.mkdirs()
         val part = File(dest.parentFile, dest.name + ".part")
         try {
-            downloadClient.newCall(request).execute().use { res ->
+            downloadClient.newCall(request).awaitResponse().use { res ->
                 if (!res.isSuccessful) throw UpdateException("下载失败（HTTP ${res.code}）")
                 if (!UpdateLogic.isAllowedDownloadUrl(res.request.url)) throw UpdateException("下载地址不可信")
                 val body = res.body ?: throw UpdateException("下载失败：响应为空")

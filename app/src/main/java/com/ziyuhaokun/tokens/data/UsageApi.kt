@@ -1,10 +1,7 @@
 package com.ziyuhaokun.tokens.data
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -13,8 +10,6 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 sealed class UsageApiException(message: String) : Exception(message) {
     data object Unauthorized : UsageApiException("API Key 无效")
@@ -108,7 +103,7 @@ class UsageApi(
         }
 
         val response = try {
-            client.newCall(request).await()
+            client.newCall(request).awaitResponse()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -131,21 +126,4 @@ class UsageApi(
     suspend fun verify(baseUrl: String, apiKey: String) {
         fetch(baseUrl, apiKey, mapOf("days" to "1", "bucketsOnly" to "true"))
     }
-}
-
-/**
- * 异步发请求并支持协程取消：协程被 cancel 时顺手 cancel 掉 OkHttp 的 Call。
- * 之前用阻塞的 execute()，协程取消拦不住它，请求会照样发完。
- */
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
-    cont.invokeOnCancellation { runCatching { cancel() } }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            if (cont.isActive) cont.resumeWithException(e)
-        }
-
-        override fun onResponse(call: Call, response: Response) {
-            if (cont.isActive) cont.resume(response) else response.close()
-        }
-    })
 }
