@@ -264,7 +264,6 @@ class UsageFetchTest {
         apiKey = key,
         baseUrl = "https://vibefriends.com",
         range = Range.D7,
-        uploadProject = null,
     )
 
     private fun usage(raw: String = """{"ok":true}""") = Usage(

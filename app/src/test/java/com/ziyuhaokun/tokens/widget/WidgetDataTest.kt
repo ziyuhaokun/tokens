@@ -31,7 +31,6 @@ class WidgetDataTest {
         apiKey = apiKey,
         baseUrl = "https://vibefriends.com",
         range = Range.D7,
-        uploadProject = null,
         themeMode = themeMode,
         accent = accent,
     )

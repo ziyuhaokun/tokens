@@ -85,7 +85,6 @@ data class StoredSettings(
     /** 旧版存下的地址无法归一化；此时 apiKey 被丢弃，必须重新配置。 */
     val serverAddressInvalid: Boolean = false,
     val range: Range,
-    val uploadProject: Boolean?,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: AccentChoice = AccentChoice.MONO,
     val fontScale: FontScaleChoice = FontScaleChoice.STANDARD,
@@ -119,7 +118,6 @@ class SettingsStore(private val context: Context) {
         val apiKeyBlob = stringPreferencesKey("api_key_blob")
         val baseUrl = stringPreferencesKey("base_url")
         val rangeId = stringPreferencesKey("range_id")
-        val uploadProject = booleanPreferencesKey("upload_project")
         val themeMode = stringPreferencesKey("theme_mode")
         val accent = stringPreferencesKey("accent")
         val fontScale = stringPreferencesKey("font_scale")
@@ -178,7 +176,6 @@ class SettingsStore(private val context: Context) {
             baseUrl = credentials.baseUrl,
             serverAddressInvalid = credentials.serverAddressInvalid,
             range = Range.fromId(prefs[Keys.rangeId]),
-            uploadProject = prefs[Keys.uploadProject],
             themeMode = ThemeMode.fromId(prefs[Keys.themeMode]),
             accent = AccentChoice.fromId(prefs[Keys.accent]),
             fontScale = FontScaleChoice.fromId(prefs[Keys.fontScale]),
@@ -213,7 +210,6 @@ class SettingsStore(private val context: Context) {
     suspend fun clearCredentials() {
         context.tokensDataStore.edit { prefs ->
             prefs.remove(Keys.apiKeyBlob)
-            prefs.remove(Keys.uploadProject)
         }
     }
 
