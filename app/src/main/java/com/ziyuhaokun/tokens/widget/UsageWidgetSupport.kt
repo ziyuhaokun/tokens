@@ -65,13 +65,17 @@ class UsageRefreshWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         // 后台任务自带 30 分钟周期，不需要再被最小间隔挡一次。
-        val outcome = AppContainer.get(applicationContext).widgetSync.refresh(minIntervalMillis = 0)
-        return when (outcome) {
-            null, RefreshOutcome.OK -> Result.success()
-            // 没 key / key 失效 / 429 限流：重试也没用，等用户在 App 里重新配置或下一个周期。
-            RefreshOutcome.NOT_CONFIGURED, RefreshOutcome.UNAUTHORIZED -> Result.success()
-            // 永久性失败（403/404 等）重试只会指数退避到 5 小时并永不终止，封顶两次。
-            RefreshOutcome.FAILED -> if (runAttemptCount >= 2) Result.failure() else Result.retry()
+        val result = AppContainer.get(applicationContext).widgetSync.refresh(minIntervalMillis = 0)
+        return when (result) {
+            // 已有一次刷新在跑：这一次不必重试，等对方的周期。
+            WidgetRefresh.Busy, WidgetRefresh.Throttled -> Result.success()
+            is WidgetRefresh.Done -> when (result.outcome) {
+                RefreshOutcome.OK -> Result.success()
+                // 没 key / key 失效 / 429 限流：重试也没用，等用户在 App 里重新配置或下一个周期。
+                RefreshOutcome.NOT_CONFIGURED, RefreshOutcome.UNAUTHORIZED -> Result.success()
+                // 永久性失败（403/404 等）重试只会指数退避到 5 小时并永不终止，封顶两次。
+                RefreshOutcome.FAILED -> if (runAttemptCount >= 2) Result.failure() else Result.retry()
+            }
         }
     }
 }
@@ -119,6 +123,16 @@ object RefreshScheduler {
 internal fun shouldThrottleRefresh(now: Long, last: Long, minIntervalMillis: Long): Boolean =
     minIntervalMillis > 0 && now - last < minIntervalMillis
 
+/**
+ * 一次刷新请求的结果。「被节流」「已有请求」「真的跑完」必须是三种不同的事实：
+ * 之前用 null 同时表示前两者，后台任务只能把它们当成功，用户也看不出刷新被吞了。
+ */
+sealed interface WidgetRefresh {
+    data class Done(val outcome: RefreshOutcome) : WidgetRefresh
+    data object Throttled : WidgetRefresh
+    data object Busy : WidgetRefresh
+}
+
 /** 账号状态变化后统一收尾：排 / 撤后台任务，并让小组件重画。 */
 class WidgetSync(
     private val context: Context,
@@ -133,15 +147,15 @@ class WidgetSync(
     val refreshing = _refreshing.asStateFlow()
 
     /**
-     * 桌面点击和后台任务共用一次刷新。
-     * null 表示「已有请求在跑」或「距上次刷新不足 [minIntervalMillis]」——两种都当作成功。
+     * 桌面点击和后台任务共用一次刷新。调用方必须能区分三种结果：
+     * 被节流、已有请求、真的跑完（再带 OK / 未配置 / 未授权 / 失败）。
      */
-    suspend fun refresh(minIntervalMillis: Long = MIN_REFRESH_INTERVAL_MS): RefreshOutcome? {
+    suspend fun refresh(minIntervalMillis: Long = MIN_REFRESH_INTERVAL_MS): WidgetRefresh {
         val current = now()
         if (shouldThrottleRefresh(current, refreshPrefs.getLong(KEY_LAST_REFRESH, 0L), minIntervalMillis)) {
-            return null
+            return WidgetRefresh.Throttled
         }
-        if (!refreshLock.tryLock()) return null
+        if (!refreshLock.tryLock()) return WidgetRefresh.Busy
         val outcome = try {
             _refreshing.value = true
             // 活跃的卡片通过状态流更新，redraw 也会唤起其他尺寸的会话。
@@ -149,11 +163,14 @@ class WidgetSync(
             repository.refreshForWidget()
         } finally {
             _refreshing.value = false
-            refreshPrefs.edit().putLong(KEY_LAST_REFRESH, now()).apply()
             refreshLock.unlock()
         }
+        // 只有真的刷新成功才记时间：失败后立刻重试不该被自己上一次失败挡住。
+        if (outcome == RefreshOutcome.OK) {
+            refreshPrefs.edit().putLong(KEY_LAST_REFRESH, now()).apply()
+        }
         redraw()
-        return outcome
+        return WidgetRefresh.Done(outcome)
     }
 
     /** 桌面是否支持从 App 里发起小组件添加请求。 */
