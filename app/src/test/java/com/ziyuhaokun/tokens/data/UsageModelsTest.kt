@@ -3,6 +3,7 @@ package com.ziyuhaokun.tokens.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -13,14 +14,43 @@ class UsageModelsTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
     @Test
-    fun `parse tolerates a completely empty payload`() {
-        val usage = Usage.parse("{}", zone)
+    fun `parse rejects a payload without the buckets envelope`() {
+        // 空对象 / 网关页 / 截断的 JSON 不能当成「账号没有用量」：
+        // 那会把好缓存覆盖成 0。缺 buckets 就必须失败。
+        assertThrows(IllegalArgumentException::class.java) { Usage.parse("{}", zone) }
+        assertThrows(IllegalArgumentException::class.java) { Usage.parse("""{"account":{}}""", zone) }
+        assertThrows(IllegalArgumentException::class.java) { Usage.parse("""{"buckets":1}""", zone) }
+    }
+
+    @Test
+    fun `parse accepts a minimal valid empty payload`() {
+        val usage = Usage.parse("""{"buckets":[]}""", zone)
 
         assertNull(usage.accountHandle)
         assertTrue(usage.buckets.isEmpty())
         assertTrue(usage.sessions.isEmpty())
         assertFalse(usage.hasAnyData)
-        assertEquals("{}", usage.rawJson)
+    }
+
+    @Test
+    fun `parse does not turn a json null into the literal string null`() {
+        val json = """
+            {
+              "buckets":[{"source":null,"model":null,"project":null,"hostname":null,"bucketStart":null}],
+              "account":{"handle":null,"name":null},
+              "names":{"sources":{"cli":null}}
+            }
+        """.trimIndent()
+
+        val usage = Usage.parse(json, zone)
+        val bucket = usage.buckets.single()
+
+        assertNull(usage.accountHandle)
+        assertEquals("unknown", bucket.source)
+        assertEquals("unknown", bucket.model)
+        assertEquals("unknown", bucket.project)
+        assertEquals("", bucket.hostname)
+        assertTrue(usage.names.sources.isEmpty())
     }
 
     @Test
@@ -40,7 +70,7 @@ class UsageModelsTest {
 
     @Test
     fun `parse fills session defaults when fields are missing`() {
-        val usage = Usage.parse("""{"sessions":[{}]}""", zone)
+        val usage = Usage.parse("""{"buckets":[],"sessions":[{}]}""", zone)
         val session = usage.sessions.single()
 
         assertEquals("", session.source)
@@ -52,7 +82,7 @@ class UsageModelsTest {
 
     @Test
     fun `parse reads session message count`() {
-        val json = """{"sessions":[{"messageCount":42},{"messageCount":"7"},{}]}"""
+        val json = """{"buckets":[],"sessions":[{"messageCount":42},{"messageCount":"7"},{}]}"""
 
         val counts = Usage.parse(json, zone).sessions.map { it.messageCount }
 
@@ -86,6 +116,7 @@ class UsageModelsTest {
     fun `parse reads account handle, names and session start`() {
         val json = """
             {
+              "buckets":[],
               "account":{"name":"ziyuhaokun"},
               "hasAnyData":true,
               "names":{"sources":{"cli":"Claude Code"},"models":{"claude-sonnet":"Sonnet"}},

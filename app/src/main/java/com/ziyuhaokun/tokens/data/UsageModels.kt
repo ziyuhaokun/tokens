@@ -95,17 +95,22 @@ data class Usage(
 
         fun parse(json: String, zone: ZoneId = ZoneId.systemDefault()): Usage {
             val root = JSONObject(json)
+            // 契约要求顶层 buckets 必须是数组。缺了它，说明拿到的不是用量响应
+            // （网关页、空对象、被截断的 JSON），不能当成「账号没有用量」：
+            // 那会把上一份好缓存覆盖成 0，正是这个 App 最不该做的事。
+            val buckets = root.optJSONArray("buckets")
+                ?: throw IllegalArgumentException("响应缺少 buckets")
             return Usage(
                 accountHandle = root.optJSONObject("account")
-                    ?.let { it.optString("handle").ifBlank { it.optString("name") } }
+                    ?.let { it.text("handle").ifBlank { it.text("name") } }
                     ?.ifBlank { null },
-                buckets = root.optJSONArray("buckets").objects { it.toBucket(zone) },
+                buckets = buckets.objects { it.toBucket(zone) },
                 sessions = root.optJSONArray("sessions").objects {
                     Session(
-                        source = it.optString("source"),
-                        project = it.optString("project", "unknown").ifBlank { "unknown" },
+                        source = it.text("source"),
+                        project = it.text("project", "unknown").ifBlank { "unknown" },
                         activeSeconds = it.optLong("activeSeconds", 0L),
-                        startMillis = it.optString("firstMessageAt").toEpochMillis(),
+                        startMillis = it.text("firstMessageAt").toEpochMillis(),
                         messageCount = it.optLong("messageCount", 0L),
                     )
                 },
@@ -142,24 +147,31 @@ data class Usage(
             if (this == null) return emptyMap()
             val out = LinkedHashMap<String, String>()
             for (key in keys()) {
-                val value = optString(key)
+                val value = text(key)
                 if (value.isNotBlank()) out[key] = value
             }
             return out
         }
 
+        /**
+         * org.json 对 JSON null 调 optString 会得到字面量 "null"，
+         * 不是 fallback。名字字段因此可能显示成 "null"，这里统一挡住。
+         */
+        private fun JSONObject.text(key: String, fallback: String = ""): String =
+            if (isNull(key)) fallback else optString(key, fallback)
+
         private fun JSONObject.toBucket(zone: ZoneId): Bucket {
-            val start = optString("bucketStart")
+            val start = text("bucketStart")
             val millis = runCatching {
                 OffsetDateTime.parse(start).toInstant().toEpochMilli()
             }.recoverCatching {
                 java.time.Instant.parse(start).toEpochMilli()
             }.getOrDefault(0L)
             return Bucket(
-                source = optString("source", "unknown"),
-                model = optString("model", "unknown"),
-                project = optString("project", "unknown").ifBlank { "unknown" },
-                hostname = optString("hostname"),
+                source = text("source", "unknown"),
+                model = text("model", "unknown"),
+                project = text("project", "unknown").ifBlank { "unknown" },
+                hostname = text("hostname"),
                 bucketStartMillis = millis,
                 inputTokens = optLong("inputTokens", 0L),
                 outputTokens = optLong("outputTokens", 0L),

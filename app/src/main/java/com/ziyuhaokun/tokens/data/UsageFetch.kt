@@ -70,28 +70,66 @@ internal class UsageFetchCoordinator(
         zone: ZoneId,
     ): Snapshot {
         val seen = gate.withLock { generation }
-        return try {
-            val usage = fetch(baseUrl, apiKey, params, zone)
-            val at = now()
-            // 和 invalidate 互斥：要么写在作废之前（随后 clearAll 会删掉），要么直接不写。
-            gate.withLock {
-                if (generation == seen) writeCache(scope, cacheId, usage.rawJson, at)
-            }
-            Snapshot(usage.withoutRawJson(), at, null, false)
+        val usage = try {
+            fetch(baseUrl, apiKey, params, zone)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            return failure(scope, cacheId, zone, e)
+        }
+
+        // 账号曾经有数据，却收到一份「从来没数据」的空响应：更像服务端抖动，
+        // 不像真实归零。保留旧缓存，让用户看到错误与时间戳，而不是一个假的 0。
+        if (isEmptyRegression(usage, scope, cacheId, zone)) {
             val fallback = readParsed(scope, cacheId, zone)
-            Snapshot(
+            return Snapshot(
                 usage = fallback?.usage,
                 fetchedAt = fallback?.fetchedAt,
-                error = e.message ?: "未知错误",
+                error = "服务端返回空数据，已保留上次结果",
                 fromCache = fallback != null,
-                // 429 没有官方 Retry-After 解析需求：交给下一个 30 分钟周期即可，不要指数退避无限重试。
-                unauthorized = e is UsageApiException.Unauthorized ||
-                    (e is UsageApiException.Http && e.code == 429),
             )
         }
+
+        val at = now()
+        // 写缓存成功与否不该改变本次拉取的结果：数据已经拿到，只是这次没能落盘。
+        try {
+            gate.withLock {
+                if (generation == seen) writeCache(scope, cacheId, usage.rawJson, at)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 磁盘满 / 权限异常：下次回退不到这份数据，但这次仍然按成功返回。
+        }
+        return Snapshot(usage.withoutRawJson(), at, null, false)
+    }
+
+    private suspend fun isEmptyRegression(
+        usage: Usage,
+        scope: String,
+        cacheId: String,
+        zone: ZoneId,
+    ): Boolean {
+        if (usage.buckets.isNotEmpty() || usage.hasAnyData) return false
+        return readParsed(scope, cacheId, zone)?.usage?.buckets?.isNotEmpty() == true
+    }
+
+    private suspend fun failure(
+        scope: String,
+        cacheId: String,
+        zone: ZoneId,
+        error: Exception,
+    ): Snapshot {
+        val fallback = readParsed(scope, cacheId, zone)
+        return Snapshot(
+            usage = fallback?.usage,
+            fetchedAt = fallback?.fetchedAt,
+            error = error.message ?: "未知错误",
+            fromCache = fallback != null,
+            // 429 没有官方 Retry-After 解析需求：交给下一个 30 分钟周期即可，不要指数退避无限重试。
+            unauthorized = error is UsageApiException.Unauthorized ||
+                (error is UsageApiException.Http && error.code == 429),
+        )
     }
 
     private suspend fun readParsed(scope: String, cacheId: String, zone: ZoneId): Snapshot? {

@@ -99,7 +99,7 @@ class UsageFetchTest {
     fun `network failure falls back to cache without marking unauthorized`() = runBlocking {
         val coordinator = coordinator(
             fetch = { throw UsageApiException.Network("down") },
-            read = { _, _ -> CacheEntry("""{"hasAnyData":true,"account":{"handle":"me"}}""", 123L) },
+            read = { _, _ -> CacheEntry("""{"buckets":[],"hasAnyData":true,"account":{"handle":"me"}}""", 123L) },
         )
 
         val snapshot = coordinator.load(settings(), "7d", emptyMap(), zone)
@@ -131,7 +131,7 @@ class UsageFetchTest {
     fun `http 429 is unauthorized even when a cache exists`() = runBlocking {
         val coordinator = coordinator(
             fetch = { throw UsageApiException.Http(429, "slow down") },
-            read = { _, _ -> CacheEntry("{}", 9L) },
+            read = { _, _ -> CacheEntry("""{"buckets":[]}""", 9L) },
         )
 
         val snapshot = coordinator.load(settings(), "7d", emptyMap(), zone)
@@ -145,7 +145,7 @@ class UsageFetchTest {
     fun `http 500 falls back but stays retryable`() = runBlocking {
         val coordinator = coordinator(
             fetch = { throw UsageApiException.Http(500, "nope") },
-            read = { _, _ -> CacheEntry("{}", 4L) },
+            read = { _, _ -> CacheEntry("""{"buckets":[]}""", 4L) },
         )
 
         val snapshot = coordinator.load(settings(), "7d", emptyMap(), zone)
@@ -196,6 +196,51 @@ class UsageFetchTest {
     }
 
     @Test
+    fun `an empty payload never overwrites a cache that has data`() = runBlocking {
+        val writes = AtomicInteger()
+        val coordinator = coordinator(
+            fetch = { usage("""{"buckets":[]}""") },
+            read = { _, _ -> CacheEntry("""{"buckets":[{"inputTokens":10}]}""", 77L) },
+            write = { _, _, _, _ -> writes.incrementAndGet() },
+        )
+
+        val snapshot = coordinator.load(settings(), "7d", mapOf("days" to "7"), zone)
+
+        assertEquals(0, writes.get())
+        assertTrue(snapshot.fromCache)
+        assertEquals(77L, snapshot.fetchedAt)
+        assertTrue(snapshot.error?.contains("保留上次") == true)
+    }
+
+    @Test
+    fun `a brand new account may cache an empty payload`() = runBlocking {
+        var written: String? = null
+        val coordinator = coordinator(
+            fetch = { usage("""{"buckets":[]}""") },
+            write = { _, _, json, _ -> written = json },
+        )
+
+        val snapshot = coordinator.load(settings(), "7d", mapOf("days" to "7"), zone)
+
+        assertEquals("""{"buckets":[]}""", written)
+        assertNull(snapshot.error)
+    }
+
+    @Test
+    fun `cache write failure does not turn a successful fetch into an error`() = runBlocking {
+        val coordinator = coordinator(
+            fetch = { usage("RAW") },
+            write = { _, _, _, _ -> throw java.io.IOException("disk full") },
+        )
+
+        val snapshot = coordinator.load(settings(), "7d", emptyMap(), zone)
+
+        assertNull(snapshot.error)
+        assertEquals("me", snapshot.usage?.accountHandle)
+        assertFalse(snapshot.fromCache)
+    }
+
+    @Test
     fun `fetchedAt comes from injected clock`() = runBlocking {
         val coordinator = coordinator(now = { 9_999L })
 
@@ -206,7 +251,7 @@ class UsageFetchTest {
 
     @Test
     fun `cached read drops the raw json`() = runBlocking {
-        val coordinator = coordinator(read = { _, _ -> CacheEntry("{}", 5L) })
+        val coordinator = coordinator(read = { _, _ -> CacheEntry("""{"buckets":[]}""", 5L) })
 
         val snapshot = coordinator.cached(settings(), "7d", zone)
 
