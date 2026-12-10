@@ -52,6 +52,13 @@ object UpdateLogic {
         return parts.map { it.toIntOrNull()?.takeIf { n -> n >= 0 } ?: return null }
     }
 
+    /**
+     * 是否值得提示更新。本机的 versionName 解析不出来时宁可提示一次：
+     * 否则会永远停在「已是最新」。安装前还有 versionCode 与签名两道复核。
+     */
+    fun shouldPrompt(remote: String, local: String): Boolean =
+        parseVersion(local) == null || isNewer(remote, local)
+
     /** [remote] 是否比 [local] 新。任何一边解析不了都当作「没有更新」。 */
     fun isNewer(remote: String, local: String): Boolean {
         val a = parseVersion(remote) ?: return false

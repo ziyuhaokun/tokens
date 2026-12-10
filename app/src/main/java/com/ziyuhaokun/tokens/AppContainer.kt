@@ -19,7 +19,8 @@ class AppContainer(context: Context) {
     val deviceLogin = DeviceLoginApi()
     val repository = UsageRepository(api, settings, cache, deviceLogin)
     val widgetSync = WidgetSync(appContext, repository)
-    val updater = UpdateManager(appContext, UpdateApi(), settings)
+    val updateApi = UpdateApi()
+    val updater = UpdateManager(appContext, updateApi, settings)
 
     companion object {
         @Volatile

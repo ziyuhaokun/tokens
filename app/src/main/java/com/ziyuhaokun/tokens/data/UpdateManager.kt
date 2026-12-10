@@ -65,9 +65,15 @@ class UpdateManager(
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
-    val currentVersion: String by lazy {
-        runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName }
-            .getOrNull().orEmpty()
+    private val packageInfo: PackageInfo? by lazy {
+        runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0) }.getOrNull()
+    }
+
+    val currentVersion: String by lazy { packageInfo?.versionName.orEmpty() }
+
+    /** 安装前比较用的真实版本号；versionName 只适合给人和 Release tag 看。 */
+    val currentVersionCode: Long by lazy {
+        packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L
     }
 
     private val updatesDir: File get() = File(appContext.cacheDir, "updates")
@@ -99,8 +105,15 @@ class UpdateManager(
         try {
             val info = api.fetchLatest()
             settings.saveLastUpdateCheck(now)
-            if (info != null && UpdateLogic.isNewer(info.version, currentVersion)) {
+            // 远端只有 tag（versionName），下载前拿不到 APK 的 versionCode；
+            // 这里按 versionName 判断是否值得提示，安装前再用 versionCode 严格复核。
+            if (info != null && UpdateLogic.shouldPrompt(info.version, currentVersion)) {
                 _state.value = UpdateState.Available(info)
+                _notice.value = if (info.sha256 == null) {
+                    "此版本没有提供 SHA-256 指纹；安装前仍会核对包名、版本号和签名。"
+                } else {
+                    null
+                }
                 val skipped = settings.snapshot().skippedVersion
                 if (manual || info.tag != skipped) _dialogOpen.value = true
             } else {
@@ -275,8 +288,10 @@ class UpdateManager(
             ?: throw UpdateException("安装包无法解析")
         if (archive.packageName != appContext.packageName) throw UpdateException("安装包不是 Tokens")
         val installed = pm.getPackageInfo(appContext.packageName, flags)
-        if (PackageInfoCompat.getLongVersionCode(archive) <= PackageInfoCompat.getLongVersionCode(installed)) {
-            throw UpdateException("安装包的版本不高于当前版本")
+        val archiveCode = PackageInfoCompat.getLongVersionCode(archive)
+        val installedCode = PackageInfoCompat.getLongVersionCode(installed)
+        if (archiveCode <= installedCode) {
+            throw UpdateException("安装包版本（$archiveCode）不高于当前版本（$installedCode）")
         }
         val newCerts = certDigests(archive)
         if (newCerts.isEmpty() || newCerts != certDigests(installed)) {

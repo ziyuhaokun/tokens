@@ -55,6 +55,16 @@ class UpdateLogicTest {
     }
 
     @Test
+    fun `shouldPrompt still offers an update when the local version is unreadable`() {
+        // 本机 versionName 为空 / 乱码时，宁可提示一次，也不要永远显示「已是最新」。
+        assertTrue(UpdateLogic.shouldPrompt("v0.10.1", ""))
+        assertTrue(UpdateLogic.shouldPrompt("v0.10.1", "preview"))
+        assertTrue(UpdateLogic.shouldPrompt("v0.10.1", "0.10.0"))
+        assertFalse(UpdateLogic.shouldPrompt("v0.10.1", "0.10.1"))
+        assertFalse(UpdateLogic.shouldPrompt("v0.10.1", "0.11.0"))
+    }
+
+    @Test
     fun `parseRelease reads tag, apk, size and digest`() {
         val info = UpdateLogic.parseRelease(release())!!
         assertEquals("v0.10.1", info.tag)
