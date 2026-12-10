@@ -34,6 +34,8 @@ object UsageAgg {
         cost = usage.buckets.sumOf { it.estimatedCost },
         tokens = usage.buckets.sumOf { it.tokens },
         cachedInput = usage.buckets.sumOf { it.cachedInputTokens },
+        // 会话直接信服务端已按请求窗口裁剪。YearAgg 要按天摆放会话，才自己再过滤一次；
+        // 这里的 totals 只求和，不再引入第二套窗口口径。
         activeSeconds = usage.sessions.sumOf { it.activeSeconds },
         sessions = usage.sessions.size,
         hosts = usage.buckets.map { it.hostname }.filter { it.isNotBlank() }.toSet().size,
