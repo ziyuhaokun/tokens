@@ -73,6 +73,9 @@ class UsageRepository(
         fetches.invalidate()
         store.clearCredentials()
         cache.clearAll()
+        // 清缓存期间才开始的请求拿着旧 settings 快照，第一道 invalidate 挡不住它们。
+        // 收尾再作废一次，避免旧账号的数字在 clearAll 之后被写回磁盘。
+        fetches.invalidate()
     }
 
     /** 当前时间范围会影响下次拉哪一档，留在用量仓库里。外观设置直接走 [SettingsStore]。 */
