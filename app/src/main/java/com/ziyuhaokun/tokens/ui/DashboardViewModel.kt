@@ -2,6 +2,7 @@ package com.ziyuhaokun.tokens.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
 import com.ziyuhaokun.tokens.data.DEFAULT_BASE_URL
 import com.ziyuhaokun.tokens.data.DevicePollResult
@@ -37,6 +38,7 @@ sealed interface LoginPhase {
     data class Failed(val message: String) : LoginPhase
 }
 
+@Immutable
 data class DashboardState(
     val ready: Boolean = false,
     val configured: Boolean = false,

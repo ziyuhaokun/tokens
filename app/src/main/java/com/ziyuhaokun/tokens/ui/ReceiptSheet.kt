@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -318,7 +319,8 @@ private fun PaperSlot(progress: () -> Float, content: @Composable () -> Unit) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .width(ReceiptWidth + 12.dp)
+                .widthIn(max = ReceiptWidth + 12.dp)
+                .fillMaxWidth()
                 .height(4.dp)
                 .drawBehind {
                     val alpha = (1f - progress().coerceIn(0f, 1f)) * SlotAlpha

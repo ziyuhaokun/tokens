@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -215,6 +216,7 @@ private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) 
     val byDate = remember(data) { data.days.associateBy { it.date } }
     val thresholds = remember(data, metric) { thresholds(data, metric) }
     val colors = LocalTokensColors.current
+    val nf = LocalNumberFormats.current
     val ramp = remember(colors) { heatRamp(colors) }
     val empty = colors.faint
     var selected by remember { mutableStateOf<LocalDate?>(null) }
@@ -321,6 +323,16 @@ private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) 
                             .semantics {
                                 contentDescription = "过去一年每日用量热力图，${data.activeDays} 天有用量。" +
                                     "可用自定义操作逐日选择，当天明细会在下方读出"
+                                // 焦点落回画布时，读屏先报当前选中的是哪天、值是多少。
+                                stateDescription = selected?.let { date ->
+                                    val day = byDate[date]
+                                    val value = if (metric == YearMetric.COST) {
+                                        nf.money(day?.cost ?: 0.0)
+                                    } else {
+                                        nf.tokens(day?.tokens ?: 0L)
+                                    }
+                                    "已选 ${date.format(DateTimeFormatter.ofPattern("M月d日", Locale.CHINA))}，$value"
+                                } ?: "尚未选择日期"
                                 customActions = listOf(
                                     CustomAccessibilityAction("选中前一天") {
                                         selected = stepDate(allDates, selected, -1)
@@ -414,7 +426,8 @@ private fun MetricSwitch(selected: YearMetric, onSelect: (YearMetric) -> Unit) {
         selected = selected,
         onSelect = onSelect,
         monoLabel = { it == YearMetric.TOKENS },
-        minTouchHeight = 36.dp,
+        // 44dp 是常用最小触控目标，36dp 对拇指偏小。
+        minTouchHeight = 44.dp,
         pillHeight = 24.dp,
         horizontalPadding = 10.dp,
     )

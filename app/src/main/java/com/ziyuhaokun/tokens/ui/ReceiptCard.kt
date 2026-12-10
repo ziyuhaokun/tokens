@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -69,7 +70,9 @@ fun ReceiptCard(
 
     Column(
         modifier = modifier
-            .width(ReceiptWidth)
+            // 300dp 是设计宽度，不是硬最小值：320dp 宽的屏幕上还要留出纸两边的投影余量。
+            .widthIn(max = ReceiptWidth)
+            .fillMaxWidth()
             .then(if (theme.shadow) Modifier.shadow(elevation = 10.dp, shape = shape) else Modifier)
             .background(theme.paper, shape)
             .drawBehind { drawScanlines(theme) }
