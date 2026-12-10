@@ -76,7 +76,8 @@ class YearAggTest {
         assertEquals(end, data.days.last().date)
         assertEquals(0, data.activeDays)
         assertEquals(0, data.longestStreak)
-        assertNull(data.bestDay)
+        assertNull(data.bestDay(YearMetric.COST))
+        assertNull(data.bestDay(YearMetric.TOKENS))
     }
 
     @Test
@@ -105,9 +106,24 @@ class YearAggTest {
 
         val data = YearAgg.build(usage(buckets), end, zone)
 
-        assertEquals(LocalDate.of(2026, 11, 2), data.bestDay?.date)
-        assertEquals(2.5, data.bestDay?.cost ?: 0.0, 1e-9)
+        assertEquals(LocalDate.of(2026, 11, 2), data.bestDay(YearMetric.COST)?.date)
+        assertEquals(2.5, data.bestDay(YearMetric.COST)?.cost ?: 0.0, 1e-9)
         assertEquals(1.2666, data.averageCostPerActiveDay, 1e-4)
+    }
+
+    @Test
+    fun `best day follows the metric instead of always meaning cost`() {
+        val buckets = listOf(
+            // 费用最高，但 token 很少
+            bucketAt(LocalDate.of(2026, 11, 1), 9, cost = 9.0, input = 10),
+            // token 最多，但费用很低
+            bucketAt(LocalDate.of(2026, 11, 2), 9, cost = 0.1, input = 1_000_000),
+        )
+
+        val data = YearAgg.build(usage(buckets), end, zone)
+
+        assertEquals(LocalDate.of(2026, 11, 1), data.bestDay(YearMetric.COST)?.date)
+        assertEquals(LocalDate.of(2026, 11, 2), data.bestDay(YearMetric.TOKENS)?.date)
     }
 
     @Test
@@ -122,7 +138,7 @@ class YearAggTest {
 
         assertEquals(0.5, data.totalCost, 1e-9)
         assertEquals(1, data.activeDays)
-        assertEquals(0.5, data.bestDay?.cost ?: 0.0, 1e-9)
+        assertEquals(0.5, data.bestDay(YearMetric.COST)?.cost ?: 0.0, 1e-9)
     }
 
     @Test
@@ -154,7 +170,8 @@ class YearAggTest {
         assertEquals(501L, data.totalTokens)
         assertEquals(2, data.activeDays)
         assertEquals(2, data.longestStreak)
-        assertEquals(250L, data.averageTokensPerActiveDay)
+        // 501 / 2 = 250.5：显示取四舍五入，不向下截断。
+        assertEquals(251L, data.averageTokensPerActiveDay)
     }
 
     @Test
@@ -274,7 +291,8 @@ class YearAggTest {
             totalTokens = days.sumOf { it.tokens },
             activeDays = days.count { it.hasUsage },
             longestStreak = 0,
-            bestDay = null,
+            bestByCost = null,
+            bestByTokens = null,
         )
     }
 

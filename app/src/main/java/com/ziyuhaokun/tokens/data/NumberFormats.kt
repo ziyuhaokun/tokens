@@ -50,10 +50,14 @@ data class NumberFormats(
         return if (unit != null) text.dropLast(1) to unit.toString() else text to ""
     }
 
+    /**
+     * 单位按「进位后的显示值」选：K/M 保留 1 位小数，所以 999,950 起就该显示 1.0M，
+     * 而不是 1000.0K。门槛取各自小数位的四舍五入边界。
+     */
     private fun english(value: Long): String = when {
-        abs(value) >= 1_000_000_000 -> String.format(Locale.US, "%.2fB", value / 1e9)
-        abs(value) >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1e6)
-        abs(value) >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1e3)
+        abs(value) >= 999_950_000L -> String.format(Locale.US, "%.2fB", value / 1e9)
+        abs(value) >= 999_950L -> String.format(Locale.US, "%.1fM", value / 1e6)
+        abs(value) >= 1_000L -> String.format(Locale.US, "%.1fK", value / 1e3)
         else -> value.toString()
     }
 
@@ -68,8 +72,9 @@ data class NumberFormats(
             return String.format(Locale.US, "%.${digits}f", x) + unit
         }
         return when {
-            abs(value) >= 100_000_000 -> scaled(value / 1e8, "亿")
-            abs(value) >= 10_000 -> scaled(value / 1e4, "万")
+            // 9999.5 万按 0 位小数会进位成 10000 万，从 99,995,000 起直接升到亿。
+            abs(value) >= 99_995_000L -> scaled(value / 1e8, "亿")
+            abs(value) >= 10_000L -> scaled(value / 1e4, "万")
             else -> value.toString()
         }
     }

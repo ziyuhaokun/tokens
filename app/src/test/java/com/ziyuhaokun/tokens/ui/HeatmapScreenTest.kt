@@ -37,7 +37,8 @@ class HeatmapScreenTest {
             totalTokens = days.sumOf { it.tokens },
             activeDays = days.count { it.hasUsage },
             longestStreak = 0,
-            bestDay = null,
+            bestByCost = null,
+            bestByTokens = null,
         )
     }
 

@@ -511,7 +511,7 @@ private fun YearStats(data: YearData, metric: YearMetric) {
         }
         Spacer(Modifier.height(12.dp))
         Row {
-            val best = data.bestDay
+            val best = data.bestDay(metric)
             StatBlock(
                 label = "最高一天",
                 value = best?.let { if (metric == YearMetric.COST) nf.money(it.cost) else nf.tokens(it.tokens) } ?: "—",

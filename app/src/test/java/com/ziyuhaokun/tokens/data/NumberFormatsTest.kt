@@ -44,6 +44,15 @@ class NumberFormatsTest {
     }
 
     @Test
+    fun `units round up before they overflow their own name`() {
+        assertEquals("999.9K", usdEn.tokens(999_949))
+        assertEquals("1.0M", usdEn.tokens(999_950))
+        assertEquals("1.0M", usdEn.tokens(999_999))
+        assertEquals("999.9M", usdEn.tokens(999_949_999))
+        assertEquals("1.00B", usdEn.tokens(999_950_000))
+    }
+
+    @Test
     fun `chinese units use wan and yi with about four significant digits`() {
         assertEquals("9999", cn.tokens(9_999))
         assertEquals("1.00万", cn.tokens(10_000))
@@ -52,6 +61,8 @@ class NumberFormatsTest {
         assertEquals("8.75亿", cn.tokens(874_600_000))
         assertEquals("19.16亿", cn.tokens(1_916_000_000))
         assertEquals("1916亿", cn.tokens(191_600_000_000))
+        assertEquals("9999万", cn.tokens(99_994_999))
+        assertEquals("1.00亿", cn.tokens(99_995_000))
     }
 
     @Test

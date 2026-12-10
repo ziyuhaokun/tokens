@@ -23,13 +23,20 @@ data class YearData(
     val totalTokens: Long,
     val activeDays: Int,
     val longestStreak: Int,
-    val bestDay: DayUsage?,
+    val bestByCost: DayUsage?,
+    val bestByTokens: DayUsage?,
 ) {
     val averageCostPerActiveDay: Double
         get() = if (activeDays <= 0) 0.0 else totalCost / activeDays
 
     val averageTokensPerActiveDay: Long
-        get() = if (activeDays <= 0) 0L else totalTokens / activeDays
+        get() = if (activeDays <= 0) 0L else Math.round(totalTokens.toDouble() / activeDays)
+
+    /** 「最高一天」必须跟着当前指标走：费用最高那天不一定是 token 最多那天。 */
+    fun bestDay(metric: YearMetric): DayUsage? = when (metric) {
+        YearMetric.COST -> bestByCost
+        YearMetric.TOKENS -> bestByTokens
+    }
 }
 
 /**
@@ -76,15 +83,17 @@ object YearAgg {
 
         var streak = 0
         var bestStreak = 0
-        var best: DayUsage? = null
+        var bestCost: DayUsage? = null
+        var bestTokens: DayUsage? = null
         for (day in days) {
             if (day.hasUsage) {
                 streak++
                 if (streak > bestStreak) bestStreak = streak
+                if (bestCost == null || day.cost > bestCost.cost) bestCost = day
+                if (bestTokens == null || day.tokens > bestTokens.tokens) bestTokens = day
             } else {
                 streak = 0
             }
-            if (day.hasUsage && (best == null || day.cost > best.cost)) best = day
         }
 
         return YearData(
@@ -95,7 +104,8 @@ object YearAgg {
             totalTokens = days.sumOf { it.tokens },
             activeDays = days.count { it.hasUsage },
             longestStreak = bestStreak,
-            bestDay = best,
+            bestByCost = bestCost,
+            bestByTokens = bestTokens,
         )
     }
 }
