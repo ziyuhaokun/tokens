@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -34,14 +35,16 @@ import com.ziyuhaokun.tokens.data.UsageAgg
 /** 「Token  65.5M」对齐桌面端 RecentUsageRowLabel：左侧 12sp 次级标签，右侧等宽 Medium 数值。 */
 @Composable
 fun StatPair(label: String, value: String, valueColor: Color = Palette.Text) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // 标签与数值字号不同，必须按基线对齐；CenterVertically 对齐的是行盒，基线会漂。
+    Row {
         Text(
             text = label,
             color = Palette.Muted,
             fontSize = TokensType.Caption,
             maxLines = 1,
             softWrap = false,
-            modifier = if (isLargeText()) Modifier else Modifier.widthIn(min = 48.dp),
+            modifier = (if (isLargeText()) Modifier else Modifier.widthIn(min = 48.dp))
+                .alignByBaseline(),
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -52,11 +55,19 @@ fun StatPair(label: String, value: String, valueColor: Color = Palette.Text) {
             fontFamily = NumericFont,
             maxLines = 1,
             softWrap = false,
+            modifier = Modifier.alignByBaseline(),
         )
     }
 }
 
-/** 可点的文字链接（「设置」「刷新」「← 返回」），触控高度保持 44dp。 */
+/** TextAction 左右内边距；[TextAction] 贴右时用它做等量反向补偿。 */
+private val ActionSidePadding = 10.dp
+
+/**
+ * 可点的文字链接（「设置」「刷新」「← 返回」）。
+ * [flushEnd] = true 时把 10dp 内边距从视觉右缘移出去，让文字真正贴住父容器右缘；
+ * 点击区仍随文字一起右移，不缩小。[minHeight] 让标题行可以不被 44dp 撑高。
+ */
 @Composable
 fun TextAction(
     text: String,
@@ -64,13 +75,16 @@ fun TextAction(
     modifier: Modifier = Modifier,
     color: Color = Palette.Muted,
     enabled: Boolean = true,
+    minHeight: Dp = TokensSpace.MinTouch,
+    flushEnd: Boolean = false,
 ) {
     Box(
         modifier = modifier
-            .heightIn(min = TokensSpace.MinTouch)
+            .then(if (flushEnd) Modifier.offset(x = ActionSidePadding) else Modifier)
+            .heightIn(min = minHeight)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = ActionSidePadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(

@@ -11,8 +11,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,7 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +33,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -321,29 +321,52 @@ fun AreaChart(
             }
         }
 
-        // 底轴标签：起始 + 可选中间两档 + 末端（「现在 / 今天」高亮）
-        Row(
+        // 底轴标签：起始 + 可选中间两档 + 末端（「现在 / 今天」高亮）。
+        // 位置必须和 Canvas 里的刻度共用同一个 ratio；用 weight 均分会随标签宽度漂移。
+        val showMid = midTicks.isNotEmpty() && !isLargeText()
+        val axisDotPx = with(LocalDensity.current) { 3.dp.toPx() }
+        val isPresent = endLabel.firstOrNull()?.isDigit() != true
+        Layout(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(startLabel, color = Palette.Muted, fontSize = TokensType.Micro, fontFamily = NumericFont)
-            if (midTicks.isNotEmpty() && !isLargeText()) {
-                midTicks.forEach { (_, label) ->
-                    Spacer(Modifier.weight(1f))
-                    Text(label, color = Palette.Muted, fontSize = TokensType.Micro, fontFamily = NumericFont)
+            content = {
+                Text(startLabel, color = Palette.Muted, fontSize = TokensType.Micro, fontFamily = NumericFont)
+                if (showMid) {
+                    midTicks.forEach { (_, label) ->
+                        Text(label, color = Palette.Muted, fontSize = TokensType.Micro, fontFamily = NumericFont)
+                    }
                 }
+                Text(
+                    text = endLabel,
+                    color = if (isPresent) Palette.Text else Palette.Muted,
+                    fontSize = TokensType.Micro,
+                    fontFamily = if (isPresent) AppFont else NumericFont,
+                    fontWeight = if (isPresent) FontWeight.Medium else FontWeight.Normal,
+                )
+            },
+        ) { measurables, constraints ->
+            val labels = measurables.map { it.measure(Constraints()) }
+            val width = constraints.maxWidth
+            val height = labels.maxOfOrNull { it.height } ?: 0
+            layout(width, height) {
+                labels.first().place(0, 0)
+                var index = 1
+                if (showMid) {
+                    midTicks.forEach { (ratio, _) ->
+                        val label = labels[index++]
+                        // 和绘制刻度一样取 usableW = width - dot；文字以刻度为中心。
+                        val center = ratio * (width - axisDotPx)
+                        label.place(
+                            (center - label.width / 2f).roundToInt().coerceIn(0, (width - label.width).coerceAtLeast(0)),
+                            0,
+                        )
+                    }
+                }
+                // 末端对齐最后一个数据点，而不是画布右缘。
+                val end = labels.last()
+                end.place((width - axisDotPx - end.width).roundToInt().coerceAtLeast(0), 0)
             }
-            Spacer(Modifier.weight(1f))
-            val isPresent = endLabel.firstOrNull()?.isDigit() != true
-            Text(
-                text = endLabel,
-                color = if (isPresent) Palette.Text else Palette.Muted,
-                fontSize = TokensType.Micro,
-                fontFamily = if (isPresent) AppFont else NumericFont,
-                fontWeight = if (isPresent) FontWeight.Medium else FontWeight.Normal,
-            )
         }
     }
 }

@@ -267,12 +267,13 @@ fun ScreenHeader(
         AppTabSwitch(selected = tab, onSelect = onTab)
         Box(
             modifier = Modifier
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = 10.dp)
                 .width(1.dp)
                 .height(14.dp)
                 .background(Palette.Hairline),
         )
-        TextAction(text = "设置", onClick = onSettings)
+        // 32dp 行高让右侧控件与左侧两行标题在视觉中心上对齐；44dp 会把文字压低约 5dp。
+        TextAction(text = "设置", onClick = onSettings, minHeight = 32.dp, flushEnd = true)
     }
 }
 
@@ -286,7 +287,7 @@ private fun AppTabSwitch(selected: AppTab, onSelect: (AppTab) -> Unit) {
             val isOn = entry == selected
             Box(
                 modifier = Modifier
-                    .heightIn(min = TokensSpace.MinTouch)
+                    .heightIn(min = 32.dp)
                     .semantics { this.selected = isOn }
                     .clickable(role = Role.Tab) { if (!isOn) onSelect(entry) },
                 contentAlignment = Alignment.Center,
@@ -331,12 +332,14 @@ fun RangeTabs(selected: Range, onSelect: (Range) -> Unit, modifier: Modifier = M
             }
         }
     } else {
+        // 不用等分权重：等分格会把首尾文字从 14dp 页边距再往里推约 12dp，
+        // 且胶囊宽窄不一时刻度间的空白不均。SpaceBetween 让首尾贴住页边距。
         Row(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Range.entries.forEach { range ->
-                RangeTab(range, range == selected, onSelect, Modifier.weight(1f))
+                RangeTab(range, range == selected, onSelect, Modifier)
             }
         }
     }
@@ -347,7 +350,7 @@ private fun RangeTab(range: Range, active: Boolean, onSelect: (Range) -> Unit, m
     val isMono = range != Range.TODAY
     Box(
         modifier = modifier
-            .heightIn(min = TokensSpace.MinTouch)
+            .heightIn(min = 32.dp)
             .semantics { this.selected = active }
             .clickable(role = Role.Tab) { onSelect(range) },
         contentAlignment = Alignment.Center,

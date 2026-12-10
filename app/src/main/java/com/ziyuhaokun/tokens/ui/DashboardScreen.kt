@@ -51,7 +51,7 @@ fun DashboardScreen(
 
         Spacer(Modifier.height(6.dp))
         RangeTabs(selected = state.range, onSelect = onRange)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
 
         if (state.error != null) {
             ErrorCard(message = state.error, staleAt = if (state.stale) state.fetchedAt else null)
@@ -227,6 +227,7 @@ internal fun Footer(fetchedAt: Long?, stale: Boolean, loading: Boolean, onRefres
             text = if (loading) "刷新中…" else "刷新",
             onClick = onRefresh,
             enabled = !loading,
+            flushEnd = true,
         )
     }
 }

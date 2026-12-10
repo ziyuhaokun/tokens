@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,10 +60,9 @@ internal fun HeroCard(
                 fontFamily = if (!loading && range != Range.TODAY) NumericFont else AppFont,
             )
             Spacer(Modifier.weight(1f))
-            TextAction(text = "打印小票", onClick = onPrint, modifier = Modifier.offset(x = 10.dp))
+            // 32dp 而不是 44dp：标题行不该被点击区撑高，2dp 的紧致间距才看得出来。
+            TextAction(text = "打印小票", onClick = onPrint, minHeight = 32.dp, flushEnd = true)
         }
-
-        Spacer(Modifier.height(2.dp))
 
         val large = isLargeText()
         val moneySize = when {
@@ -126,6 +126,9 @@ private fun AnimatedBigMoney(cost: Double, size: TextUnit) {
     )
 }
 
+/** 中间内容带高度：缓存环与活跃时长共用，保证两张等高卡的中段有同一条水平线。 */
+private val MiddleBand = 112.dp
+
 @Composable
 internal fun CacheCard(cachedInput: Long, tokens: Long, modifier: Modifier = Modifier) {
     val nf = LocalNumberFormats.current
@@ -135,9 +138,9 @@ internal fun CacheCard(cachedInput: Long, tokens: Long, modifier: Modifier = Mod
         contentPadding = TokensSpace.CardPaddingCompact,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        CardLabel("缓存读")
+        CardLabel("缓存")
         Box(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(MiddleBand),
             contentAlignment = Alignment.Center,
         ) {
             DialRing(
@@ -149,7 +152,7 @@ internal fun CacheCard(cachedInput: Long, tokens: Long, modifier: Modifier = Mod
         }
         Row(modifier = Modifier.fillMaxWidth()) {
             Column {
-                SmallLabel("缓存读", color = Palette.Dim)
+                SmallLabel("读取", color = Palette.Dim)
                 Text(
                     text = nf.tokens(cachedInput),
                     color = Palette.TextSoft,
@@ -186,15 +189,20 @@ internal fun ActivityCard(
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         CardLabel("活跃")
-        Column(modifier = Modifier.padding(vertical = 10.dp)) {
-            FitText(
-                text = Fmt.duration(activeSeconds),
-                color = Palette.Text,
-                size = if (isLargeText()) 26.sp else 30.sp,
-                letterSpacing = (-0.8).sp,
-            )
-            Spacer(Modifier.height(2.dp))
-            SmallLabel("生成耗时", color = Palette.Dim)
+        Box(
+            modifier = Modifier.fillMaxWidth().height(MiddleBand),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Column {
+                FitText(
+                    text = Fmt.duration(activeSeconds),
+                    color = Palette.Text,
+                    size = if (isLargeText()) 26.sp else 30.sp,
+                    letterSpacing = (-0.8).sp,
+                )
+                Spacer(Modifier.height(2.dp))
+                SmallLabel("生成耗时", color = Palette.Dim)
+            }
         }
         Column {
             StatPair("Sessions", sessions.toString())
@@ -279,11 +287,14 @@ internal fun DistributionCard(
                     minTouchHeight = 32.dp,
                     pillHeight = 22.dp,
                     horizontalPadding = 8.dp,
+                    // 贴住卡片右缘：补偿胶囊自身的 8dp 内边距，和下方百分比列对齐。
+                    modifier = Modifier.offset(x = 8.dp),
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        // 标题行被 32dp 点击区撑高后，留 2dp 才是视觉上的 10dp 左右。
+        Spacer(Modifier.height(2.dp))
 
         if (sorted.isEmpty()) {
             Text(
@@ -409,6 +420,8 @@ private fun DistributionRowItem(
     onClick: (() -> Unit)? = null,
 ) {
     val shareText = formatShare(share)
+    // 百分比列随字号一起变宽：固定 34dp 在 130% 字号下装不下「36.2%」。
+    val shareWidth = 34.dp * LocalDensity.current.fontScale
     val rowModifier = Modifier
         .fillMaxWidth()
         .then(
@@ -443,7 +456,7 @@ private fun DistributionRowItem(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).alignByBaseline(),
         )
         Spacer(Modifier.width(8.dp))
         Text(
@@ -454,6 +467,7 @@ private fun DistributionRowItem(
             fontFamily = NumericFont,
             letterSpacing = (-0.2).sp,
             maxLines = 1,
+            modifier = Modifier.alignByBaseline(),
         )
         Text(
             text = shareText,
@@ -462,7 +476,7 @@ private fun DistributionRowItem(
             fontFamily = NumericFont,
             textAlign = TextAlign.End,
             maxLines = 1,
-            modifier = Modifier.width(34.dp),
+            modifier = Modifier.width(shareWidth).alignByBaseline(),
         )
     }
 }
