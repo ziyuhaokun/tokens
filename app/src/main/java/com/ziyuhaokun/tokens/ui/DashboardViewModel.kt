@@ -8,6 +8,7 @@ import com.ziyuhaokun.tokens.data.DevicePollResult
 import com.ziyuhaokun.tokens.data.DeviceLoginRequest
 import com.ziyuhaokun.tokens.data.Range
 import com.ziyuhaokun.tokens.data.StoredSettings
+import com.ziyuhaokun.tokens.data.TimeWindow
 import com.ziyuhaokun.tokens.data.Usage
 import com.ziyuhaokun.tokens.data.UsageRepository
 import com.ziyuhaokun.tokens.widget.WidgetSync
@@ -275,7 +276,9 @@ class DashboardViewModel(
         currentRange = range
         inflight?.cancel()
         inflight = viewModelScope.launch {
-            val cached = repository.cached(range, stored)
+            // 先把缓存摆上去，再发请求；两处用同一个窗口，跨零点也不会错位。
+            val window = TimeWindow.now()
+            val cached = repository.cached(range, stored, window)
             _state.update {
                 it.copy(
                     ready = true,
@@ -287,12 +290,16 @@ class DashboardViewModel(
                     loading = true,
                 )
             }
-            fetch(range, stored)
+            fetch(range, stored, window)
         }
     }
 
-    private suspend fun fetch(range: Range, stored: StoredSettings) {
-        val result = repository.load(range, stored)
+    private suspend fun fetch(
+        range: Range,
+        stored: StoredSettings,
+        window: TimeWindow = TimeWindow.now(),
+    ) {
+        val result = repository.load(range, stored, window)
         // 只有成功才算「刚拉过」。失败也计时的话，回前台会白白跳过 60 秒的重试窗口。
         if (result.error == null) lastLoadedAt = now()
         _state.update {

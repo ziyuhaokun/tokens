@@ -6,6 +6,7 @@ import com.ziyuhaokun.tokens.data.NumberFormats
 import com.ziyuhaokun.tokens.data.Range
 import com.ziyuhaokun.tokens.data.StoredSettings
 import com.ziyuhaokun.tokens.data.ThemeMode
+import com.ziyuhaokun.tokens.data.TimeWindow
 import com.ziyuhaokun.tokens.data.Usage
 import com.ziyuhaokun.tokens.data.UsageAgg
 import com.ziyuhaokun.tokens.data.UsageRepository
@@ -151,8 +152,10 @@ object WidgetData {
         // 没配 key（包括刚退出登录）：不显示任何旧数字，但外观仍按用户设置来。
         if (!settings.configured) return widgetNotConfigured(settings)
 
-        val today = parseWidgetEntry(repository.readCacheRaw(Range.TODAY, settings))
-        val week = parseWidgetEntry(repository.readCacheRaw(Range.D7, settings))
-        return mapWidgetSnapshot(settings, today, week)
+        // 两份缓存共用同一个窗口：跨零点时不能一份按昨天、一份按今天读。
+        val window = TimeWindow.now()
+        val today = parseWidgetEntry(repository.readCacheRaw(Range.TODAY, settings, window))
+        val week = parseWidgetEntry(repository.readCacheRaw(Range.D7, settings, window))
+        return mapWidgetSnapshot(settings, today, week, window.zone)
     }
 }

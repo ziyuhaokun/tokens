@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ziyuhaokun.tokens.data.StoredSettings
+import com.ziyuhaokun.tokens.data.TimeWindow
 import com.ziyuhaokun.tokens.data.Usage
 import com.ziyuhaokun.tokens.data.UsageRepository
 import com.ziyuhaokun.tokens.data.YearAgg
@@ -17,8 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.time.ZoneId
 
 data class HeatmapState(
     val accountHandle: String? = null,
@@ -40,7 +39,6 @@ data class HeatmapState(
 class HeatmapViewModel(
     private val repository: UsageRepository,
     private val now: () -> Long = { System.currentTimeMillis() },
-    private val today: (ZoneId) -> LocalDate = { LocalDate.now(it) },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HeatmapState())
@@ -92,12 +90,13 @@ class HeatmapViewModel(
         if (!stored.configured) return
         inflight?.cancel()
         inflight = viewModelScope.launch {
-            val zone = ZoneId.systemDefault()
+            // 缓存读取、网络请求、聚合共用同一个窗口，避免正好跨零点时三处按不同日期算。
+            val window = TimeWindow.now()
 
             // 还没有数据时先把缓存摆上去，网络慢也不至于一直空着。
             if (_state.value.data == null) {
-                repository.cachedYear(stored, zone)?.let { cached ->
-                    val data = build(cached.usage, zone)
+                repository.cachedYear(stored, window)?.let { cached ->
+                    val data = build(cached.usage, window)
                     _state.update {
                         it.copy(
                             accountHandle = cached.usage?.accountHandle ?: it.accountHandle,
@@ -111,9 +110,10 @@ class HeatmapViewModel(
 
             _state.update { it.copy(loading = true, error = null) }
 
-            val snapshot = repository.loadYear(stored, zone)
-            val data = build(snapshot.usage, zone)
-            loadedAt = now()
+            val snapshot = repository.loadYear(stored, window)
+            val data = build(snapshot.usage, window)
+            // 只有成功才刷新「刚拉过」的时间；失败也计时会让自动重试白等 10 分钟。
+            if (snapshot.error == null) loadedAt = now()
             _state.update {
                 it.copy(
                     accountHandle = snapshot.usage?.accountHandle ?: it.accountHandle,
@@ -128,8 +128,10 @@ class HeatmapViewModel(
     }
 
     /** 365 天聚合放到后台线程，别在主线程上折腾 1.5MB 的数据。 */
-    private suspend fun build(usage: Usage?, zone: ZoneId): YearData? =
-        usage?.let { withContext(Dispatchers.Default) { YearAgg.build(it, today(zone), zone) } }
+    private suspend fun build(usage: Usage?, window: TimeWindow): YearData? =
+        usage?.let {
+            withContext(Dispatchers.Default) { YearAgg.build(it, window.date, window.zone) }
+        }
 
     companion object {
         private const val STALE_AFTER_MS = 10 * 60 * 1000L

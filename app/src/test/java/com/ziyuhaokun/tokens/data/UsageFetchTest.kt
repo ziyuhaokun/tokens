@@ -9,12 +9,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 
 class UsageFetchTest {
 
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
+    private val date: LocalDate = LocalDate.of(2026, 11, 20)
 
     @Test
     fun `blank key does not hit the network`() = runBlocking {
@@ -82,6 +84,39 @@ class UsageFetchTest {
         coordinator.load(settings(), "7d", emptyMap(), zone)
 
         assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun `the same range on different days is not merged`() = runBlocking {
+        val calls = AtomicInteger()
+        val started = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val coordinator = coordinator(fetch = {
+            when (calls.incrementAndGet()) {
+                1 -> started.complete(Unit)
+                else -> secondStarted.complete(Unit)
+            }
+            release.await()
+            usage()
+        })
+
+        val first = async {
+            coordinator.load(settings(), CacheMeta("7d", TimeWindow(date, zone)), emptyMap())
+        }
+        started.await()
+        val second = async {
+            coordinator.load(settings(), CacheMeta("7d", TimeWindow(date.plusDays(1), zone)), emptyMap())
+        }
+        // 等第二个请求真的发出去，而不是赌一次 yield 的调度顺序。
+        kotlinx.coroutines.withTimeout(2_000) { secondStarted.await() }
+
+        // 窗口不同就是两份不同的数据，不能共享在途请求。
+        assertEquals(2, calls.get())
+        release.complete(Unit)
+        first.await()
+        second.await()
+        Unit
     }
 
     @Test
@@ -277,8 +312,8 @@ class UsageFetchTest {
 
     private fun coordinator(
         fetch: suspend () -> Usage = { usage() },
-        read: suspend (String, String) -> CacheEntry? = { _, _ -> null },
-        write: suspend (String, String, String, Long) -> Unit = { _, _, _, _ -> },
+        read: suspend (String, CacheMeta) -> CacheEntry? = { _, _ -> null },
+        write: suspend (String, CacheMeta, String, Long) -> Unit = { _, _, _, _ -> },
         now: () -> Long = { 1_234L },
     ) = UsageFetchCoordinator(
         fetch = { _, _, _, _ -> fetch() },
@@ -286,4 +321,18 @@ class UsageFetchTest {
         writeCache = write,
         now = now,
     )
+
+    // 测试里固定同一天；窗口身份本身由 CacheMeta 表达，单独测跨日不合并。
+    private suspend fun UsageFetchCoordinator.load(
+        settings: StoredSettings,
+        id: String,
+        params: Map<String, String>,
+        zone: ZoneId,
+    ): Snapshot = load(settings, CacheMeta(id, TimeWindow(date, zone)), params)
+
+    private suspend fun UsageFetchCoordinator.cached(
+        settings: StoredSettings,
+        id: String,
+        zone: ZoneId,
+    ): Snapshot? = cached(settings, CacheMeta(id, TimeWindow(date, zone)))
 }

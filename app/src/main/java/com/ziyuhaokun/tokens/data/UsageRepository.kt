@@ -1,7 +1,6 @@
 package com.ziyuhaokun.tokens.data
 
 import kotlinx.coroutines.flow.Flow
-import java.time.ZoneId
 
 data class Snapshot(
     val usage: Usage?,
@@ -82,31 +81,44 @@ class UsageRepository(
     suspend fun clearCache() = cache.clearAll()
 
     /** 先网络、失败回退缓存：网络失败也能看到上次的数据 + 时间戳。 */
-    suspend fun load(range: Range, settings: StoredSettings): Snapshot =
-        fetches.load(settings, range.cacheId, range.params())
+    suspend fun load(
+        range: Range,
+        settings: StoredSettings,
+        window: TimeWindow = TimeWindow.now(),
+    ): Snapshot = fetches.load(settings, CacheMeta(range.cacheId, window), range.params(window))
 
-    /** 只读缓存，不发请求。没配 key 或没有缓存时返回 null。 */
-    suspend fun cached(range: Range, settings: StoredSettings): Snapshot? =
-        fetches.cached(settings, range.cacheId)
+    /** 只读缓存，不发请求。没配 key、没有缓存或窗口不一致时返回 null。 */
+    suspend fun cached(
+        range: Range,
+        settings: StoredSettings,
+        window: TimeWindow = TimeWindow.now(),
+    ): Snapshot? = fetches.cached(settings, CacheMeta(range.cacheId, window))
 
     /**
      * 整年热力图：一次拿完，不分段。服务端接受任意 from/to 区间
      * （实测 365 天 ~1.5MB / 600ms），所以不需要拉 4 次 90 天再拼。
      */
-    suspend fun loadYear(settings: StoredSettings, zone: ZoneId = ZoneId.systemDefault()): Snapshot {
+    suspend fun loadYear(
+        settings: StoredSettings,
+        window: TimeWindow = TimeWindow.now(),
+    ): Snapshot {
         // 和首页 365D 用同一段区间、同一份缓存（Range.D365.cacheId == YEAR_CACHE_KEY）。
-        val params = Range.dateWindow(YearAgg.DAYS, zone)
-        return fetches.load(settings, YEAR_CACHE_KEY, params, zone)
+        val params = Range.dateWindow(YearAgg.DAYS, window.zone, window.date)
+        return fetches.load(settings, CacheMeta(YEAR_CACHE_KEY, window), params)
     }
 
-    suspend fun cachedYear(settings: StoredSettings, zone: ZoneId = ZoneId.systemDefault()): Snapshot? =
-        fetches.cached(settings, YEAR_CACHE_KEY, zone)
+    suspend fun cachedYear(
+        settings: StoredSettings,
+        window: TimeWindow = TimeWindow.now(),
+    ): Snapshot? = fetches.cached(settings, CacheMeta(YEAR_CACHE_KEY, window))
 
     /** 小组件用的两份数据：今天 + 7 天。一个失败不影响另一个。 */
     suspend fun refreshForWidget(): RefreshOutcome {
         val settings = store.snapshot()
         if (!settings.configured) return RefreshOutcome.NOT_CONFIGURED
-        val results = listOf(Range.TODAY, Range.D7).map { load(it, settings) }
+        // 两份数据共用同一个窗口，避免正好跨零点时一份按昨天、一份按今天查。
+        val window = TimeWindow.now()
+        val results = listOf(Range.TODAY, Range.D7).map { load(it, settings, window) }
         return when {
             results.any { it.error == null } -> RefreshOutcome.OK
             results.any { it.unauthorized } -> RefreshOutcome.UNAUTHORIZED
@@ -115,9 +127,13 @@ class UsageRepository(
     }
 
     /** 小组件只读缓存：没配 key 时一律当作没有数据，不显示上一个账号的数字。 */
-    suspend fun readCacheRaw(range: Range, settings: StoredSettings): CacheEntry? {
+    suspend fun readCacheRaw(
+        range: Range,
+        settings: StoredSettings,
+        window: TimeWindow = TimeWindow.now(),
+    ): CacheEntry? {
         val scope = settings.cacheScope ?: return null
-        return cache.read(scope, range.cacheId)
+        return cache.read(scope, CacheMeta(range.cacheId, window))
     }
 
     companion object {

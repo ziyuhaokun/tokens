@@ -113,7 +113,8 @@ class UsageAggTest {
     fun `trend length matches each range`() {
         val empty = usage()
 
-        assertEquals(24, UsageAgg.trend(empty, Range.TODAY, zone, fixedNow).size)
+        // TODAY 从本地零点铺到当前小时（10:30 → 00..10 共 11 格），H24 固定 24 格。
+        assertEquals(11, UsageAgg.trend(empty, Range.TODAY, zone, fixedNow).size)
         assertEquals(24, UsageAgg.trend(empty, Range.H24, zone, fixedNow).size)
         assertEquals(7, UsageAgg.trend(empty, Range.D7, zone, fixedNow).size)
         assertEquals(30, UsageAgg.trend(empty, Range.D30, zone, fixedNow).size)
@@ -123,10 +124,35 @@ class UsageAggTest {
     }
 
     @Test
-    fun `today trend labels are the 24 hours of the day`() {
+    fun `today trend labels are the hours from local midnight to now`() {
         val labels = UsageAgg.trend(usage(), Range.TODAY, zone, fixedNow).map { it.label }
 
-        assertEquals((0..23).map { "%02d".format(it) }, labels)
+        assertEquals((0..fixedNow.hour).map { "%02d".format(it) }, labels)
+    }
+
+    @Test
+    fun `today trend has 23 slots on the spring forward day`() {
+        val ny = ZoneId.of("America/New_York")
+        val now = ZonedDateTime.of(2026, 3, 8, 23, 30, 0, 0, ny)
+
+        val labels = UsageAgg.trend(usage(), Range.TODAY, ny, now).map { it.label }
+
+        // 02:00 不存在：真实小时只有 23 个，不能造一个假 0 槽。
+        assertEquals(23, labels.size)
+        assertTrue("02" !in labels)
+        assertTrue("03" in labels)
+    }
+
+    @Test
+    fun `today trend has 25 slots on the fall back day`() {
+        val ny = ZoneId.of("America/New_York")
+        val now = ZonedDateTime.of(2026, 11, 1, 23, 30, 0, 0, ny)
+
+        val labels = UsageAgg.trend(usage(), Range.TODAY, ny, now).map { it.label }
+
+        // 01:00 出现两次：两个真实小时都要保留，不能被同一个键合并。
+        assertEquals(25, labels.size)
+        assertEquals(2, labels.count { it == "01" })
     }
 
     @Test

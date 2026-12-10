@@ -2,7 +2,6 @@ package com.ziyuhaokun.tokens.data
 
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -102,22 +101,29 @@ object UsageAgg {
         val tokens = HashMap<Any, Long>()
 
         if (range.isHourly) {
-            val startHour = if (range == Range.TODAY) {
-                now.toLocalDate().atStartOfDay()
+            // 槽位按绝对小时生成，不按 LocalDateTime 拼 24 个格子：
+            // 夏令时切换日会少一小时或多一小时，固定 24 槽不是丢数据就是造出假 0。
+            val end = now.truncatedTo(ChronoUnit.HOURS).toInstant()
+            val slots: List<Instant> = if (range == Range.TODAY) {
+                val start = now.toLocalDate().atStartOfDay(zone).toInstant()
+                generateSequence(start) { it.plusSeconds(3_600) }
+                    .takeWhile { it <= end }
+                    .toList()
             } else {
-                now.truncatedTo(ChronoUnit.HOURS).toLocalDateTime().minusHours(23)
+                (23 downTo 0).map { end.minusSeconds(it * 3_600L) }
             }
             for (bucket in usage.buckets) {
                 if (bucket.bucketStartMillis <= 0) continue
-                val key = Instant.ofEpochMilli(bucket.bucketStartMillis).atZone(zone)
-                    .toLocalDateTime().truncatedTo(ChronoUnit.HOURS)
+                val key = Instant.ofEpochMilli(bucket.bucketStartMillis).truncatedTo(ChronoUnit.HOURS)
                 cost[key] = (cost[key] ?: 0.0) + bucket.estimatedCost
                 tokens[key] = (tokens[key] ?: 0L) + bucket.tokens
             }
-            return (0 until 24).map { offset ->
-                val slot: LocalDateTime = startHour.plusHours(offset.toLong())
-                val label = "%02d".format(slot.hour)
-                TrendPoint(label, cost[slot] ?: 0.0, tokens[slot] ?: 0L)
+            return slots.map { slot ->
+                TrendPoint(
+                    label = "%02d".format(slot.atZone(zone).hour),
+                    cost = cost[slot] ?: 0.0,
+                    tokens = tokens[slot] ?: 0L,
+                )
             }
         }
 

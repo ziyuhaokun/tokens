@@ -20,8 +20,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class UsageFetchCoordinator(
     private val fetch: suspend (baseUrl: String, apiKey: String, params: Map<String, String>, zone: ZoneId) -> Usage,
-    private val readCache: suspend (scope: String, cacheId: String) -> CacheEntry?,
-    private val writeCache: suspend (scope: String, cacheId: String, json: String, fetchedAt: Long) -> Unit,
+    private val readCache: suspend (scope: String, meta: CacheMeta) -> CacheEntry?,
+    private val writeCache: suspend (scope: String, meta: CacheMeta, json: String, fetchedAt: Long) -> Unit,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     private val gate = Mutex()
@@ -37,51 +37,47 @@ internal class UsageFetchCoordinator(
 
     suspend fun load(
         settings: StoredSettings,
-        cacheId: String,
+        meta: CacheMeta,
         params: Map<String, String>,
-        zone: ZoneId = ZoneId.systemDefault(),
     ): Snapshot {
         val key = settings.apiKey
         val scope = settings.cacheScope
         if (key.isNullOrBlank() || scope == null) {
             return Snapshot(null, null, "未配置 API Key", false)
         }
-        return singleFlight("$scope|$cacheId") {
-            fetchOne(settings.baseUrl, key, scope, cacheId, params, zone)
+        // 键必须包含窗口的日期与时区：否则跨日 / 换时区会把不同问题的答案合并。
+        val flightKey = "$scope|${meta.window.date}|${meta.window.zone.id}|${meta.id}"
+        return singleFlight(flightKey) {
+            fetchOne(settings.baseUrl, key, scope, meta, params)
         }
     }
 
     /** 只读缓存，不进在途合并。交给界面的 [Usage] 不带原始 JSON。 */
-    suspend fun cached(
-        settings: StoredSettings,
-        cacheId: String,
-        zone: ZoneId = ZoneId.systemDefault(),
-    ): Snapshot? {
+    suspend fun cached(settings: StoredSettings, meta: CacheMeta): Snapshot? {
         val scope = settings.cacheScope ?: return null
-        return readParsed(scope, cacheId, zone)
+        return readParsed(scope, meta)
     }
 
     private suspend fun fetchOne(
         baseUrl: String,
         apiKey: String,
         scope: String,
-        cacheId: String,
+        meta: CacheMeta,
         params: Map<String, String>,
-        zone: ZoneId,
     ): Snapshot {
         val seen = gate.withLock { generation }
         val usage = try {
-            fetch(baseUrl, apiKey, params, zone)
+            fetch(baseUrl, apiKey, params, meta.window.zone)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            return failure(scope, cacheId, zone, e)
+            return failure(scope, meta, e)
         }
 
         // 账号曾经有数据，却收到一份「从来没数据」的空响应：更像服务端抖动，
         // 不像真实归零。保留旧缓存，让用户看到错误与时间戳，而不是一个假的 0。
-        if (isEmptyRegression(usage, scope, cacheId, zone)) {
-            val fallback = readParsed(scope, cacheId, zone)
+        if (isEmptyRegression(usage, scope, meta)) {
+            val fallback = readParsed(scope, meta)
             return Snapshot(
                 usage = fallback?.usage,
                 fetchedAt = fallback?.fetchedAt,
@@ -94,7 +90,7 @@ internal class UsageFetchCoordinator(
         // 写缓存成功与否不该改变本次拉取的结果：数据已经拿到，只是这次没能落盘。
         try {
             gate.withLock {
-                if (generation == seen) writeCache(scope, cacheId, usage.rawJson, at)
+                if (generation == seen) writeCache(scope, meta, usage.rawJson, at)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -104,23 +100,13 @@ internal class UsageFetchCoordinator(
         return Snapshot(usage.withoutRawJson(), at, null, false)
     }
 
-    private suspend fun isEmptyRegression(
-        usage: Usage,
-        scope: String,
-        cacheId: String,
-        zone: ZoneId,
-    ): Boolean {
+    private suspend fun isEmptyRegression(usage: Usage, scope: String, meta: CacheMeta): Boolean {
         if (usage.buckets.isNotEmpty() || usage.hasAnyData) return false
-        return readParsed(scope, cacheId, zone)?.usage?.buckets?.isNotEmpty() == true
+        return readParsed(scope, meta)?.usage?.buckets?.isNotEmpty() == true
     }
 
-    private suspend fun failure(
-        scope: String,
-        cacheId: String,
-        zone: ZoneId,
-        error: Exception,
-    ): Snapshot {
-        val fallback = readParsed(scope, cacheId, zone)
+    private suspend fun failure(scope: String, meta: CacheMeta, error: Exception): Snapshot {
+        val fallback = readParsed(scope, meta)
         return Snapshot(
             usage = fallback?.usage,
             fetchedAt = fallback?.fetchedAt,
@@ -132,10 +118,10 @@ internal class UsageFetchCoordinator(
         )
     }
 
-    private suspend fun readParsed(scope: String, cacheId: String, zone: ZoneId): Snapshot? {
-        val entry = readCache(scope, cacheId) ?: return null
+    private suspend fun readParsed(scope: String, meta: CacheMeta): Snapshot? {
+        val entry = readCache(scope, meta) ?: return null
         val usage = withContext(Dispatchers.Default) {
-            runCatching { Usage.parse(entry.json, zone).withoutRawJson() }.getOrNull()
+            runCatching { Usage.parse(entry.json, meta.window.zone).withoutRawJson() }.getOrNull()
         } ?: return null
         return Snapshot(usage, entry.fetchedAt, null, true)
     }

@@ -35,6 +35,9 @@ enum class Range(
      */
     val cacheId: String get() = if (this == D365) UsageRepository.YEAR_CACHE_KEY else id
 
+    fun params(window: TimeWindow): Map<String, String> =
+        params(window.zone, window.date.atStartOfDay(window.zone))
+
     fun params(
         zone: ZoneId = ZoneId.systemDefault(),
         now: ZonedDateTime = ZonedDateTime.now(zone),

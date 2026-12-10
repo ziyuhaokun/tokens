@@ -10,8 +10,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneId
 
-data class CacheEntry(val json: String, val fetchedAt: Long)
+/** 缓存的身份：哪个档位、哪一天、哪个时区。读取时必须与请求一致，否则视为未命中。 */
+data class CacheMeta(val id: String, val window: TimeWindow)
+
+data class CacheEntry(
+    val json: String,
+    val fetchedAt: Long,
+    /** 旧格式没有身份信息，读出时为 null，调用方按未命中处理。 */
+    val meta: CacheMeta? = null,
+)
 
 /**
  * 原样缓存 /api/usage 的响应，一个范围一个文件。
@@ -19,7 +29,14 @@ data class CacheEntry(val json: String, val fetchedAt: Long)
  * 为什么不放 DataStore：整年数据 ~1.5MB，Preferences DataStore 每写一次都要整份重写、
  * 读的时候整份进内存。文件名带账号作用域（baseUrl + key 的哈希），换账号不会串到旧数据。
  *
- * 文件格式：第一行 fetchedAt（毫秒），之后是原始 JSON。
+ * 文件格式（v2）：
+ *   v2
+ *   <fetchedAt 毫秒>
+ *   <cacheId>|<yyyy-MM-dd>|<zoneId>
+ *   <原始 JSON>
+ *
+ * 旧格式只有 fetchedAt + JSON，没有日期与时区，读取时一律当作未命中：
+ * 宁可多拉一次，也不把昨天的数字当成今天。
  */
 class UsageCache(context: Context) {
 
@@ -31,25 +48,24 @@ class UsageCache(context: Context) {
     /** 每次写入 / 清空都 +1，小组件靠它知道该重读了。 */
     val version: StateFlow<Long> = _version.asStateFlow()
 
-    suspend fun read(scope: String, id: String): CacheEntry? = withContext(Dispatchers.IO) {
-        val file = fileOf(scope, id)
+    suspend fun read(scope: String, meta: CacheMeta): CacheEntry? = withContext(Dispatchers.IO) {
+        val file = fileOf(scope, meta.id)
         if (!file.isFile) return@withContext null
         runCatching {
-            val text = file.readText(Charsets.UTF_8)
-            val newline = text.indexOf('\n')
-            if (newline <= 0) return@runCatching null
-            val at = text.substring(0, newline).trim().toLongOrNull() ?: return@runCatching null
-            CacheEntry(text.substring(newline + 1), at)
+            val entry = decodeCacheEntry(file.readText(Charsets.UTF_8)) ?: return@runCatching null
+            // 身份不一致就是未命中：宁可多拉一次，也不把昨天的数字当成今天。
+            if (entry.meta != meta) return@runCatching null
+            entry
         }.getOrNull()
     }
 
-    suspend fun write(scope: String, id: String, json: String, fetchedAt: Long) {
+    suspend fun write(scope: String, meta: CacheMeta, json: String, fetchedAt: Long) {
         withContext(Dispatchers.IO) {
             lock.withLock {
                 dir.mkdirs()
-                val target = fileOf(scope, id)
+                val target = fileOf(scope, meta.id)
                 val tmp = File(dir, target.name + ".tmp")
-                tmp.writeText("$fetchedAt\n$json", Charsets.UTF_8)
+                tmp.writeText(encodeCacheEntry(meta, fetchedAt, json), Charsets.UTF_8)
                 if (!tmp.renameTo(target)) {
                     target.delete()
                     tmp.renameTo(target)
@@ -92,6 +108,7 @@ class UsageCache(context: Context) {
     }
 
     companion object {
+
         /** 缓存目录总量上限。一个账号的全部范围加起来也就几 MB，这个值只是异常时的保险。 */
         const val MAX_CACHE_BYTES = 32L * 1024 * 1024
 
@@ -102,6 +119,32 @@ class UsageCache(context: Context) {
             return digest.take(8).joinToString("") { "%02x".format(it) }
         }
     }
+}
+
+private const val CACHE_FORMAT = "v2"
+
+/** 缓存文件带身份头：格式版本、写入时刻、档位、日期、时区，最后才是原始 JSON。 */
+internal fun encodeCacheEntry(meta: CacheMeta, fetchedAt: Long, json: String): String =
+    "$CACHE_FORMAT\n$fetchedAt\n${meta.id}|${meta.window.date}|${meta.window.zone.id}\n$json"
+
+/** 旧格式（只有 fetchedAt + JSON）没有身份，返回 null，调用方按未命中处理。 */
+internal fun decodeCacheEntry(text: String): CacheEntry? {
+    val first = text.indexOf('\n')
+    if (first <= 0 || text.substring(0, first) != CACHE_FORMAT) return null
+    val second = text.indexOf('\n', first + 1)
+    if (second < 0) return null
+    val at = text.substring(first + 1, second).trim().toLongOrNull() ?: return null
+    val third = text.indexOf('\n', second + 1)
+    if (third < 0) return null
+    val parts = text.substring(second + 1, third).split('|')
+    if (parts.size != 3) return null
+    val date = runCatching { LocalDate.parse(parts[1]) }.getOrNull() ?: return null
+    val zone = runCatching { ZoneId.of(parts[2]) }.getOrNull() ?: return null
+    return CacheEntry(
+        json = text.substring(third + 1),
+        fetchedAt = at,
+        meta = CacheMeta(parts[0], TimeWindow(date, zone)),
+    )
 }
 
 /**

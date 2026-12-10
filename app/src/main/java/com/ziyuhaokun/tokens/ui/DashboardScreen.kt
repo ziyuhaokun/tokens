@@ -42,7 +42,6 @@ import com.ziyuhaokun.tokens.data.NumberFormats
 import com.ziyuhaokun.tokens.data.Range
 import com.ziyuhaokun.tokens.data.Usage
 import com.ziyuhaokun.tokens.data.UsageAgg
-import java.time.LocalTime
 import kotlin.math.roundToInt
 
 /** 分布卡片可切换的计量维度（对齐桌面端 ModernMetricSwitch）。 */
@@ -85,14 +84,11 @@ private fun chartWindow(trend: List<UsageAgg.TrendPoint>, range: Range): ChartWi
     if (trend.isEmpty()) return ChartWindow(emptyList(), "", "")
     return when (range) {
         Range.TODAY -> {
-            val end = LocalTime.now().hour.coerceIn(1, trend.lastIndex)
+            // trend 已经是从零点到当前小时的槽位（夏令时日照实多/少一小时），
+            // 这里只裁掉开头没有用量的时段，不再按墙钟小时当下标。
             val firstActive = trend.indexOfFirst { it.cost > 0.0 || it.tokens > 0 }
-            val start = when {
-                firstActive < 0 -> 0
-                firstActive >= end -> end - 1
-                else -> firstActive
-            }
-            val slice = trend.subList(start, end + 1)
+            val start = if (firstActive < 0) 0 else firstActive
+            val slice = trend.subList(start, trend.size)
             ChartWindow(slice.map { it.cost }, "${slice.first().label}:00", "现在", slice.map { "${it.label}:00" })
         }
 
