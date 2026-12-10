@@ -1,19 +1,14 @@
 package com.ziyuhaokun.tokens.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -27,13 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -41,11 +33,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,23 +45,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.ziyuhaokun.tokens.data.Range
-import com.ziyuhaokun.tokens.data.UsageAgg
 
 /**
  * 页面外壳：下拉刷新 + 竖向滚动 + 安全区内边距 + 页面左右留白。
@@ -250,274 +228,6 @@ fun ModernLamp(isOn: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * 「$」小号弱灰 +「41」大号 JetBrains Mono Light +「.20」小号次灰 —— 精准对齐桌面端 RecentUsageBigNumber。
- * 三段拼成一段文字，天然基线对齐且支持整体自动缩放。
- */
-@Composable
-fun BigMoney(
-    integer: String,
-    decimals: String,
-    modifier: Modifier = Modifier,
-    size: TextUnit = TokensType.Display,
-    minSize: TextUnit = 22.sp,
-    sizing: Pair<String, String>? = null,
-) {
-    val prefix = integer.takeWhile { !it.isDigit() && it != '-' }
-    val digits = integer.drop(prefix.length)
-    val accent = Palette.Accent
-    val muted = Palette.Muted
-    val dim = Palette.Dim
-    val text = remember(prefix, digits, decimals, accent, muted, dim) {
-        moneyText(prefix, digits, decimals, accent, muted, dim)
-    }
-    val baseStyle = TextStyle(
-        color = accent,
-        fontSize = size,
-        fontWeight = FontWeight.Light,
-        fontFamily = NumericFont,
-    )
-    if (sizing == null) {
-        BasicText(
-            text = text,
-            modifier = modifier,
-            style = baseStyle,
-            maxLines = 1,
-            softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = minSize, maxFontSize = size, stepSize = 1.sp),
-        )
-        return
-    }
-
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier = modifier) {
-        val maxWidth = constraints.maxWidth
-        val fitted = remember(sizing, maxWidth, size, minSize, accent, muted, dim) {
-            val sizingPrefix = sizing.first.takeWhile { !it.isDigit() && it != '-' }
-            val sizingText = moneyText(
-                prefix = sizingPrefix,
-                digits = sizing.first.drop(sizingPrefix.length),
-                decimals = sizing.second,
-                accent = accent,
-                muted = muted,
-                dim = dim,
-            )
-            var current = size.value
-            var chosen = minSize.value
-            while (current >= minSize.value) {
-                val width = measurer.measure(
-                    text = sizingText,
-                    style = TextStyle(
-                        fontSize = current.sp,
-                        fontWeight = FontWeight.Light,
-                        fontFamily = NumericFont,
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                ).size.width
-                if (width <= maxWidth) {
-                    chosen = current
-                    break
-                }
-                current -= 1f
-            }
-            chosen.sp
-        }
-        BasicText(
-            text = text,
-            style = baseStyle.copy(fontSize = fitted),
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-/** 「$」50% 小号 +「41」44pt Light 紧字距 +「.20」62% 小号。 */
-private fun moneyText(
-    prefix: String,
-    digits: String,
-    decimals: String,
-    accent: Color,
-    muted: Color,
-    dim: Color,
-) = buildAnnotatedString {
-    if (prefix.isNotEmpty()) {
-        withStyle(SpanStyle(color = dim, fontSize = 0.50.em, fontWeight = FontWeight.Light)) { append(prefix) }
-        withStyle(SpanStyle(fontSize = 0.08.em)) { append(' ') }
-    }
-    withStyle(SpanStyle(color = accent, letterSpacing = (-0.055).em, fontWeight = FontWeight.Light)) {
-        append(digits)
-    }
-    if (decimals.isNotEmpty()) {
-        withStyle(
-            SpanStyle(
-                color = muted,
-                fontSize = 0.50.em,
-                letterSpacing = (-0.03).em,
-                fontWeight = FontWeight.Light,
-            ),
-        ) {
-            append(decimals)
-        }
-    }
-}
-
-/**
- * 数字滚动：[target] 变了就从当前显示的值平滑滚到新值；第一次出现从 [initial] 滚起。
- */
-@Composable
-fun rememberCountUp(target: Double, initial: Double = 0.0, durationMillis: Int = 520): Double {
-    val motion = LocalMotionEnabled.current
-    val fraction = remember { Animatable(if (motion) 0f else 1f) }
-    var from by remember { mutableDoubleStateOf(if (motion) initial else target) }
-    var to by remember { mutableDoubleStateOf(target) }
-    LaunchedEffect(target, motion) {
-        if (!motion) {
-            from = target
-            to = target
-            fraction.snapTo(1f)
-            return@LaunchedEffect
-        }
-        if (target == to && fraction.value >= 1f) return@LaunchedEffect
-        from = from + (to - from) * fraction.value
-        to = target
-        fraction.snapTo(0f)
-        fraction.animateTo(1f, tween(durationMillis, easing = FastOutSlowInEasing))
-    }
-    return from + (to - from) * fraction.value
-}
-
-/** 单行、放不下就自动缩小的大号文字（例如「2459h 46m」）。 */
-@Composable
-fun FitText(
-    text: String,
-    color: Color,
-    size: TextUnit,
-    modifier: Modifier = Modifier,
-    minSize: TextUnit = 16.sp,
-    fontWeight: FontWeight = FontWeight.Light,
-    letterSpacing: TextUnit = TextUnit.Unspecified,
-    fontFamily: androidx.compose.ui.text.font.FontFamily = NumericFont,
-) {
-    BasicText(
-        text = text,
-        modifier = modifier,
-        style = TextStyle(
-            color = color,
-            fontSize = size,
-            fontWeight = fontWeight,
-            letterSpacing = letterSpacing,
-            fontFamily = fontFamily,
-        ),
-        maxLines = 1,
-        softWrap = false,
-        autoSize = TextAutoSize.StepBased(minFontSize = minSize, maxFontSize = size, stepSize = 1.sp),
-    )
-}
-
-/** 「Token  65.5M」对齐桌面端 RecentUsageRowLabel：左侧 12sp 次级标签，右侧等宽 Medium 数值。 */
-@Composable
-fun StatPair(label: String, value: String, valueColor: Color = Palette.Text) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            color = Palette.Muted,
-            fontSize = TokensType.Caption,
-            maxLines = 1,
-            softWrap = false,
-            modifier = if (isLargeText()) Modifier else Modifier.widthIn(min = 48.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = value,
-            color = valueColor,
-            fontSize = TokensType.Value,
-            fontWeight = FontWeight.Medium,
-            fontFamily = NumericFont,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-/** 可点的文字链接（「设置」「刷新」「← 返回」），触控高度保持 44dp。 */
-@Composable
-fun TextAction(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    color: Color = Palette.Muted,
-    enabled: Boolean = true,
-) {
-    Box(
-        modifier = modifier
-            .heightIn(min = TokensSpace.MinTouch)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = if (enabled) color else Palette.Dim,
-            fontSize = TokensType.Body,
-            fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
-/**
- * 桌面端无外框胶囊切换器（ModernMetricSwitch / SettingsSegmented 同款）：
- * 选中项使用 10% 透明胶囊底 + 高亮文字，未选中透明底 + 次级文字。
- */
-@Composable
-fun <T> ModernPillSwitch(
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    monoLabel: (T) -> Boolean = { false },
-    minTouchHeight: Dp = 36.dp,
-    pillHeight: Dp = 26.dp,
-    horizontalPadding: Dp = 10.dp,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { (value, label) ->
-            val isOn = value == selected
-            Box(
-                modifier = Modifier
-                    .heightIn(min = minTouchHeight)
-                    .semantics { this.selected = isOn }
-                    .clickable(role = Role.Tab) { if (!isOn) onSelect(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = pillHeight)
-                        .clip(CircleShape)
-                        .background(if (isOn) Palette.Chip else Color.Transparent)
-                        .padding(horizontal = horizontalPadding, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = if (isOn) Palette.Text else Palette.Muted,
-                        fontSize = TokensType.Caption,
-                        fontFamily = if (monoLabel(value)) NumericFont else AppFont,
-                        fontWeight = if (isOn) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** 一级视图。 */
 enum class AppTab(val label: String) {
     OVERVIEW("概览"),
@@ -657,83 +367,6 @@ private fun RangeTab(range: Range, active: Boolean, onSelect: (Range) -> Unit, m
                 fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 softWrap = false,
-            )
-        }
-    }
-}
-
-/**
- * 排行行（旧版备用保留，视觉已统一为 Modern 语义色）。
- */
-@Composable
-fun RankingRow(
-    row: UsageAgg.Row,
-    maxCost: Double,
-    showSessions: Boolean = false,
-    divider: Boolean = true,
-) {
-    val nf = LocalNumberFormats.current
-    val share = if (maxCost > 0.0) (row.cost / maxCost).toFloat().coerceIn(0f, 1f) else 0f
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${row.name}，${nf.money(row.cost)}，${nf.tokens(row.tokens)} tokens"
-            },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = row.name,
-                color = Palette.TextSoft,
-                fontSize = TokensType.Body,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (showSessions) {
-                Text(
-                    text = "${row.sessions} · ${Fmt.duration(row.activeSeconds)}",
-                    color = Palette.Dim,
-                    fontSize = TokensType.Caption,
-                    fontFamily = NumericFont,
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                text = nf.money(row.cost),
-                color = Palette.Text,
-                fontSize = TokensType.Value,
-                fontWeight = FontWeight.Medium,
-                fontFamily = NumericFont,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = nf.tokens(row.tokens),
-                color = Palette.Muted,
-                fontSize = TokensType.Caption,
-                fontFamily = NumericFont,
-                maxLines = 1,
-                modifier = Modifier.width(60.dp),
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (divider) Palette.HairlineSoft else Color.Transparent),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(share)
-                    .height(2.dp)
-                    .background(Palette.ChartAccent.copy(alpha = 0.65f)),
             )
         }
     }
