@@ -139,7 +139,8 @@ class DashboardViewModel(
         val range = currentRange
         inflight?.cancel()
         // range 一起写上：上一次 switchTo 可能还没来得及把它写进 state 就被取消了。
-        _state.update { it.copy(loading = true, range = range) }
+        // 旧错误同时清掉：重试期间不该还挂着上一次失败的原因。
+        _state.update { it.copy(loading = true, range = range, error = null) }
         inflight = viewModelScope.launch { fetch(range, stored) }
     }
 
@@ -292,7 +293,8 @@ class DashboardViewModel(
 
     private suspend fun fetch(range: Range, stored: StoredSettings) {
         val result = repository.load(range, stored)
-        lastLoadedAt = now()
+        // 只有成功才算「刚拉过」。失败也计时的话，回前台会白白跳过 60 秒的重试窗口。
+        if (result.error == null) lastLoadedAt = now()
         _state.update {
             if (it.range != range) {
                 it
