@@ -3,6 +3,7 @@ package com.ziyuhaokun.tokens.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.ziyuhaokun.tokens.data.FreshnessPolicy
 import com.ziyuhaokun.tokens.data.StoredSettings
 import com.ziyuhaokun.tokens.data.TimeWindow
 import com.ziyuhaokun.tokens.data.Usage
@@ -68,7 +69,7 @@ class HeatmapViewModel(
     fun onShown() {
         visible = true
         val current = _state.value
-        val fresh = current.data != null && now() - loadedAt < STALE_AFTER_MS
+        val fresh = current.data != null && FRESHNESS.isFresh(now(), loadedAt)
         if (fresh && !current.stale) return
         if (inflight?.isActive == true) return
         load()
@@ -76,6 +77,12 @@ class HeatmapViewModel(
 
     fun onHidden() {
         visible = false
+    }
+
+    /** 回前台：只在热力页可见时补拉；新鲜度仍按 10 分钟算，刚拉过就不重复请求。 */
+    fun onResume() {
+        if (!visible) return
+        onShown()
     }
 
     fun refresh() = load()
@@ -134,7 +141,8 @@ class HeatmapViewModel(
         }
 
     companion object {
-        private const val STALE_AFTER_MS = 10 * 60 * 1000L
+        /** 整年数据很重：10 分钟内不重复拉。 */
+        private val FRESHNESS = FreshnessPolicy(10 * 60 * 1000L)
 
         fun factory(repository: UsageRepository) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

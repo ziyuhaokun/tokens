@@ -5,7 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** 小票上的一行排行（按工具）。金额是美元，显示时由 NumberFormats 换算。 */
-data class ReceiptLine(val name: String, val tokens: Long, val costUsd: Double)
+data class ReceiptLine(val name: String, val tokens: Long, val costUsd: Double) : java.io.Serializable
 
 /**
  * 一张用量小票的全部内容，只放原始数字，不放格式化好的字符串：
@@ -38,7 +38,7 @@ data class ReceiptData(
     /** 数据本身的获取时间；来自缓存时 stale = true，小票上要注明。 */
     val dataFetchedAt: Long?,
     val stale: Boolean,
-)
+) : java.io.Serializable
 
 object ReceiptBuilder {
     /** 单号用的时间戳：yyMMdd-HHmm，按传入时区取。 */

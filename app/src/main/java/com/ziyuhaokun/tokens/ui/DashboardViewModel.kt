@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.ziyuhaokun.tokens.data.DEFAULT_BASE_URL
 import com.ziyuhaokun.tokens.data.DevicePollResult
 import com.ziyuhaokun.tokens.data.DeviceLoginRequest
+import com.ziyuhaokun.tokens.data.FreshnessPolicy
 import com.ziyuhaokun.tokens.data.Range
 import com.ziyuhaokun.tokens.data.StoredSettings
 import com.ziyuhaokun.tokens.data.TimeWindow
@@ -148,7 +149,7 @@ class DashboardViewModel(
     /** 回到前台：刚拉过（1 分钟内）或正在拉就不重复请求。 */
     fun onResume() {
         if (inflight?.isActive == true) return
-        if (now() - lastLoadedAt < RESUME_REFRESH_AFTER_MS) return
+        if (FRESHNESS.isFresh(now(), lastLoadedAt)) return
         refresh()
     }
 
@@ -318,7 +319,7 @@ class DashboardViewModel(
     }
 
     companion object {
-        private const val RESUME_REFRESH_AFTER_MS = 60_000L
+        private val FRESHNESS = FreshnessPolicy(60_000L)
 
         fun factory(repository: UsageRepository, widgetSync: WidgetSync) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
