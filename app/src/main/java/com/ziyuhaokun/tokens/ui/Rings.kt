@@ -128,9 +128,9 @@ fun DialRing(
         val captionOffset = with(density) {
             valueSp.sp.toDp() * 0.355f + 2.dp + TokensType.Micro.toDp() / 2
         }
-        // 「61%」作为一个整体居中：数字和单位都参与宽度。左边不再放透明占位，
-        // 否则数字看似居中，可见组整体右偏约 3dp。
-        Row(modifier = Modifier.clearAndSetSemantics { }) {
+        // 「61%」作为一个整体居中：数字和单位都参与宽度。数值带负字距，
+        // 末位字形的墨迹会向右溢出约 1dp，补一个左偏让可见组落在环心。
+        Row(modifier = Modifier.offset(x = (-1).dp).clearAndSetSemantics { }) {
             Text(
                 text = value,
                 color = Palette.Text,
@@ -212,10 +212,13 @@ fun DistributionRing(
                 )
             }
         }
+        // 数字行盒在字面上方还有一段行距，整组按行盒居中会让墨迹整体低约 1dp。
+        val opticalLift = with(LocalDensity.current) { 13.5.sp.toDp() * 0.07f }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .padding(horizontal = 14.dp)
+                .offset(y = -opticalLift)
                 .clearAndSetSemantics { },
         ) {
             FitText(
@@ -226,8 +229,9 @@ fun DistributionRing(
                 fontWeight = FontWeight.Medium,
                 fontFamily = NumericFont,
             )
-            // 标签不参与纵向排版：数字单独以环心为基准居中，标签挂在它下方。
-            // 否则整组「数字 + 标签」一起居中，数字会被顶到环心上方约 7dp。
+            // 数字与标签作为一个整体参与环心居中：
+            // - 标签行盒贴上数字基线，扣掉数字行盒在基线以下的 0.3em 行距；
+            // - 标签上报的高度同步减去这段抬起量，整体居中才不会被标签尾巴带低。
             Text(
                 text = centerLabel,
                 color = Palette.Muted,
@@ -236,8 +240,9 @@ fun DistributionRing(
                 maxLines = 1,
                 modifier = Modifier.layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
-                    layout(placeable.width, 0) {
-                        placeable.placeRelative(0, 0)
+                    val labelLift = (13.5.sp.toDp() * 0.3f).roundToPx()
+                    layout(placeable.width, (placeable.height - labelLift).coerceAtLeast(0)) {
+                        placeable.placeRelative(0, -labelLift)
                     }
                 },
             )
