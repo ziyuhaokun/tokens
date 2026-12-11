@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose.screenshot)
 }
 
 android {
@@ -19,6 +20,9 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Compose Preview 截图测试（JVM + layoutlib 离屏渲染，不出 APK）。
+    experimentalProperties["android.experimental.enableScreenshotTest"] = true
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -96,4 +100,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
+
+    // 离屏截图：screenshotTest 源集里的 @Preview 由 layoutlib 在 JVM 上渲染成 PNG。
+    // 引擎靠运行时可反射的 @PreviewTest 发现用例，所以这个注解 API 必须上编译类路径。
+    screenshotTestImplementation(platform(libs.compose.bom))
+    screenshotTestImplementation(libs.compose.ui.tooling)
+    screenshotTestImplementation(libs.screenshot.validation.api)
 }

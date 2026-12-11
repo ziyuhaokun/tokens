@@ -1,6 +1,7 @@
 [versions]
 agp = "9.5.1"
 kotlin = "2.2.10"
+screenshot = "0.0.1-alpha16"
 composeBom = "2026.11.01"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
@@ -29,7 +30,9 @@ glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = 
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 junit = { module = "junit:junit", version.ref = "junit" }
 json = { module = "org.json:json", version.ref = "json" }
+screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshot" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose-screenshot = { id = "com.android.compose.screenshot", version.ref = "screenshot" }
