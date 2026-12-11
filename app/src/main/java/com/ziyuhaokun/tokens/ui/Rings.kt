@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -225,12 +226,20 @@ fun DistributionRing(
                 fontWeight = FontWeight.Medium,
                 fontFamily = NumericFont,
             )
+            // 标签不参与纵向排版：数字单独以环心为基准居中，标签挂在它下方。
+            // 否则整组「数字 + 标签」一起居中，数字会被顶到环心上方约 7dp。
             Text(
                 text = centerLabel,
                 color = Palette.Muted,
                 fontSize = TokensType.Micro,
                 fontFamily = if (monoLabel) NumericFont else AppFont,
                 maxLines = 1,
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, 0) {
+                        placeable.placeRelative(0, 0)
+                    }
+                },
             )
         }
     }
