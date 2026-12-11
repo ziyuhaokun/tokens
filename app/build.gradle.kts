@@ -12,8 +12,8 @@ android {
         applicationId = "com.ziyuhaokun.tokens"
         minSdk = 26
         targetSdk = 37
-        versionCode = 26
-        versionName = "0.13.2"
+        versionCode = 27
+        versionName = "0.13.3"
     }
 
     buildFeatures {
