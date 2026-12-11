@@ -127,15 +127,9 @@ fun DialRing(
         val captionOffset = with(density) {
             valueSp.sp.toDp() * 0.355f + 2.dp + TokensType.Micro.toDp() / 2
         }
-        Row(modifier = Modifier.offset(x = (-1).dp).clearAndSetSemantics { }) {
-            Text(
-                text = unit,
-                color = Color.Transparent,
-                fontSize = TokensType.Caption,
-                fontFamily = NumericFont,
-                style = TextStyle(lineHeight = TokensType.Caption, lineHeightStyle = tightLine),
-                modifier = Modifier.alignByBaseline().padding(end = 1.dp),
-            )
+        // 「61%」作为一个整体居中：数字和单位都参与宽度。左边不再放透明占位，
+        // 否则数字看似居中，可见组整体右偏约 3dp。
+        Row(modifier = Modifier.clearAndSetSemantics { }) {
             Text(
                 text = value,
                 color = Palette.Text,
