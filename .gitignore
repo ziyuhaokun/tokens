@@ -21,3 +21,6 @@ temp/
 *.p12
 keystore/
 key.properties
+
+# CodeGraph local index
+.codegraph/
