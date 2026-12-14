@@ -28,6 +28,8 @@ internal class ChartWindow(
     val startLabel: String,
     val endLabel: String,
     val pointLabels: List<String> = emptyList(),
+    /** 与 [values] 一一对应。false = 这个槽位没有数据，是补位出来的 0。 */
+    val present: List<Boolean> = emptyList(),
 )
 
 internal fun buildModel(usage: Usage, range: Range): DashboardModel = DashboardModel(
@@ -51,11 +53,29 @@ internal fun chartWindow(trend: List<UsageAgg.TrendPoint>, range: Range): ChartW
             val firstActive = trend.indexOfFirst { it.cost > 0.0 || it.tokens > 0 }
             val start = if (firstActive < 0) 0 else firstActive
             val slice = trend.subList(start, trend.size)
-            ChartWindow(slice.map { it.cost }, "${slice.first().label}:00", "现在", slice.map { "${it.label}:00" })
+            ChartWindow(
+                values = slice.map { it.cost },
+                startLabel = "${slice.first().label}:00",
+                endLabel = "现在",
+                pointLabels = slice.map { "${it.label}:00" },
+                present = slice.map { it.present },
+            )
         }
 
-        Range.H24 -> ChartWindow(trend.map { it.cost }, "${trend.first().label}:00", "现在", trend.map { "${it.label}:00" })
-        else -> ChartWindow(trend.map { it.cost }, trend.first().label, "今天", trend.map { it.label })
+        Range.H24 -> ChartWindow(
+            values = trend.map { it.cost },
+            startLabel = "${trend.first().label}:00",
+            endLabel = "现在",
+            pointLabels = trend.map { "${it.label}:00" },
+            present = trend.map { it.present },
+        )
+        else -> ChartWindow(
+            values = trend.map { it.cost },
+            startLabel = trend.first().label,
+            endLabel = "今天",
+            pointLabels = trend.map { it.label },
+            present = trend.map { it.present },
+        )
     }
 }
 

@@ -23,6 +23,9 @@ import java.time.ZonedDateTime
 /** 大尺寸里「按工具 · 7 天」的一行。costUsd 是美元原值，显示时走 NumberFormats 换算。 */
 data class WidgetToolRow(val name: String, val costUsd: Double)
 
+/** 7 天迷你图的一个槽位。[present] false = 这一天没有数据，不是 0。 */
+data class WidgetTrendPoint(val cost: Double, val present: Boolean = true)
+
 data class WidgetSnapshot(
     val configured: Boolean,
     val handle: String?,
@@ -30,7 +33,7 @@ data class WidgetSnapshot(
     val todayCost: Double?,
     val weekCost: Double?,
     val weekTokens: Long?,
-    val trend: List<Double>,
+    val trend: List<WidgetTrendPoint>,
     val updatedAt: Long?,
     val message: String?,
     /** 7 天里花钱最多的几个工具（最多 3 个），给 4x4 用；没数据就是空列表。 */
@@ -64,7 +67,15 @@ data class WidgetSnapshot(
             todayCost = 12.34,
             weekCost = 86.20,
             weekTokens = 45_600_000L,
-            trend = listOf(8.4, 10.2, 7.9, 15.4, 12.76, 19.2, 12.34),
+            trend = listOf(
+                WidgetTrendPoint(8.4),
+                WidgetTrendPoint(10.2),
+                WidgetTrendPoint(7.9),
+                WidgetTrendPoint(15.4),
+                WidgetTrendPoint(12.76),
+                WidgetTrendPoint(19.2),
+                WidgetTrendPoint(12.34),
+            ),
             updatedAt = null,
             message = null,
             topTools = listOf(
@@ -119,7 +130,7 @@ internal fun mapWidgetSnapshot(
         weekCost = weekTotals?.cost,
         weekTokens = weekTotals?.tokens,
         trend = weekUsage?.let { usage ->
-            UsageAgg.trend(usage, Range.D7, zone, now).map { it.cost }
+            UsageAgg.trend(usage, Range.D7, zone, now).map { WidgetTrendPoint(it.cost, it.present) }
         } ?: emptyList(),
         updatedAt = maxOf(today?.fetchedAt ?: 0L, week?.fetchedAt ?: 0L).takeIf { it > 0 },
         message = null,

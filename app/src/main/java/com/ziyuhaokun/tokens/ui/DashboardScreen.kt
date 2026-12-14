@@ -241,6 +241,7 @@ internal fun trendDescription(
     total: Double,
     values: List<Double>,
     labels: List<String>,
+    present: List<Boolean> = emptyList(),
 ): String {
     val peakIndex = values.indices.maxByOrNull { values[it] }
     val peak = if (peakIndex != null && values[peakIndex] > 0.0) {
@@ -249,6 +250,13 @@ internal fun trendDescription(
     } else {
         ""
     }
-    val latest = values.lastOrNull()?.let { "，最新 ${nf.money(it)}" }.orEmpty()
-    return "$rangeLabel 费用趋势，合计 ${nf.money(total)}$peak$latest"
+    val latestMissing = values.isNotEmpty() && present.size == values.size && !present.last()
+    val latest = when {
+        values.isEmpty() -> ""
+        latestMissing -> "，最新无数据"
+        else -> "，最新 ${nf.money(values.last())}"
+    }
+    val gaps = if (present.size == values.size) present.count { !it } else 0
+    val missing = if (gaps > 0) "，$gaps 个时段无数据" else ""
+    return "$rangeLabel 费用趋势，合计 ${nf.money(total)}$peak$latest$missing"
 }

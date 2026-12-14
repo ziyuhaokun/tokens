@@ -1,5 +1,6 @@
 package com.ziyuhaokun.tokens.ui
 
+import com.ziyuhaokun.tokens.data.NumberFormats
 import com.ziyuhaokun.tokens.data.Range
 import com.ziyuhaokun.tokens.data.UsageAgg
 import org.junit.Assert.assertEquals
@@ -69,5 +70,35 @@ class DashboardModelTest {
         assertEquals("00", window.startLabel)
         assertEquals("今天", window.endLabel)
         assertEquals(7, window.pointLabels.size)
+    }
+
+    @Test
+    fun `chart window carries presence for every point`() {
+        val trend = listOf(
+            UsageAgg.TrendPoint("00", 0.0, 0, present = false),
+            UsageAgg.TrendPoint("01", 0.0, 0, present = true),
+            UsageAgg.TrendPoint("02", 1.0, 100, present = true),
+        )
+
+        val window = chartWindow(trend, Range.D7)
+
+        assertEquals(listOf(false, true, true), window.present)
+        assertEquals(window.values.size, window.present.size)
+    }
+
+    @Test
+    fun `description does not report zero for a missing latest slot`() {
+        val nf = NumberFormats.DEFAULT
+        val description = trendDescription(
+            rangeLabel = "7D",
+            nf = nf,
+            total = 3.0,
+            values = listOf(1.0, 2.0, 0.0),
+            labels = listOf("12-01", "12-02", "12-03"),
+            present = listOf(true, true, false),
+        )
+
+        assertTrue(description.contains("最新无数据"))
+        assertTrue(description.contains("1 个时段无数据"))
     }
 }

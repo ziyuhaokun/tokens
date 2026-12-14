@@ -106,9 +106,10 @@ internal fun HeroCard(
             startLabel = chart.startLabel,
             endLabel = chart.endLabel,
             height = 148.dp,
-            description = trendDescription(range.label, nf, totals.cost, chart.values, chart.pointLabels),
+            description = trendDescription(range.label, nf, totals.cost, chart.values, chart.pointLabels, chart.present),
             pointLabels = chart.pointLabels,
             formatValue = { nf.money(it) },
+            present = chart.present,
         )
     }
 }

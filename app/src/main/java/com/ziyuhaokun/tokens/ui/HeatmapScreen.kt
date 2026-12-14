@@ -2,6 +2,7 @@ package com.ziyuhaokun.tokens.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ziyuhaokun.tokens.data.DayUsage
+import com.ziyuhaokun.tokens.data.NumberFormats
 import com.ziyuhaokun.tokens.data.YearData
 import com.ziyuhaokun.tokens.data.YearMetric
 import com.ziyuhaokun.tokens.data.levelOf
@@ -205,6 +207,35 @@ private fun heatGridLayout(
 }
 
 /**
+ * 一个热力格的三种事实：缺失（没有 bucket / 会话）、真实 0（有记录但量是 0）、
+ * 以及按分位切出的四档用量。缺失不画填充，真实 0 画 faint，两者不再混为一谈。
+ */
+internal enum class HeatCell { Missing, Empty, Level1, Level2, Level3, Level4 }
+
+internal fun heatCellOf(day: DayUsage?, metric: YearMetric, thresholds: DoubleArray): HeatCell {
+    if (day == null || !day.present) return HeatCell.Missing
+    if (!day.hasUsage) return HeatCell.Empty
+    return when (levelOf(day, metric, thresholds)) {
+        1 -> HeatCell.Level1
+        2 -> HeatCell.Level2
+        3 -> HeatCell.Level3
+        else -> HeatCell.Level4
+    }
+}
+
+/** 选中某天时下方明细的两段文字；缺失日不报 0。 */
+internal data class DayDetailValues(val primary: String, val secondary: String, val missing: Boolean)
+
+internal fun dayDetailValues(entry: DayUsage?, metric: YearMetric, nf: NumberFormats): DayDetailValues {
+    if (entry == null || !entry.present) {
+        return DayDetailValues(primary = "无数据", secondary = "—", missing = true)
+    }
+    val primary = if (metric == YearMetric.COST) nf.money(entry.cost) else nf.tokens(entry.tokens)
+    val secondary = if (metric == YearMetric.COST) nf.tokens(entry.tokens) else nf.money(entry.cost)
+    return DayDetailValues(primary = primary, secondary = secondary, missing = false)
+}
+
+/**
  * 日历格：每行一个月，每列一天（1..31）。手机宽度下这样比
  * GitHub 那种 53 列的周视图好读得多，也正好对应参考图「一年，一看就看全」。
  *
@@ -212,7 +243,7 @@ private fun heatGridLayout(
  * 一个月 400 个可点 Box 的写法在低端机上光是组合就要几十毫秒。
  */
 @Composable
-private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) -> Unit) {
+internal fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) -> Unit) {
     val byDate = remember(data) { data.days.associateBy { it.date } }
     val thresholds = remember(data, metric) { thresholds(data, metric) }
     val colors = LocalTokensColors.current
@@ -322,14 +353,14 @@ private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) 
                             .height(layout.height)
                             .semantics {
                                 contentDescription = "过去一年每日用量热力图，${data.activeDays} 天有用量。" +
-                                    "可用自定义操作逐日选择，当天明细会在下方读出"
+                                    "空白格表示当天没有数据。可用自定义操作逐日选择，当天明细会在下方读出"
                                 // 焦点落回画布时，读屏先报当前选中的是哪天、值是多少。
                                 stateDescription = selected?.let { date ->
                                     val day = byDate[date]
-                                    val value = if (metric == YearMetric.COST) {
-                                        nf.money(day?.cost ?: 0.0)
-                                    } else {
-                                        nf.tokens(day?.tokens ?: 0L)
+                                    val value = when {
+                                        day == null || !day.present -> "无数据"
+                                        metric == YearMetric.COST -> nf.money(day.cost)
+                                        else -> nf.tokens(day.tokens)
                                     }
                                     "已选 ${date.format(DateTimeFormatter.ofPattern("M月d日", Locale.CHINA))}，$value"
                                 } ?: "尚未选择日期"
@@ -376,14 +407,33 @@ private fun HeatCard(data: YearData, metric: YearMetric, onMetric: (YearMetric) 
                             val cellTop = row.top.toPx() + (rowHeightPx - cellPx) / 2f
                             row.days.forEachIndexed { index, date ->
                                 if (date == null) return@forEachIndexed
-                                val level = levelOf(byDate[date], metric, thresholds)
+                                val cell = heatCellOf(byDate[date], metric, thresholds)
                                 val left = index * (cellPx + gapPx)
-                                drawRoundRect(
-                                    color = if (level == 0) empty else ramp[level - 1],
-                                    topLeft = Offset(left, cellTop),
-                                    size = Size(cellPx, cellPx),
-                                    cornerRadius = corner,
-                                )
+                                val fill = when (cell) {
+                                    HeatCell.Missing -> null
+                                    HeatCell.Empty -> empty
+                                    HeatCell.Level1 -> ramp[0]
+                                    HeatCell.Level2 -> ramp[1]
+                                    HeatCell.Level3 -> ramp[2]
+                                    HeatCell.Level4 -> ramp[3]
+                                }
+                                if (fill != null) {
+                                    drawRoundRect(
+                                        color = fill,
+                                        topLeft = Offset(left, cellTop),
+                                        size = Size(cellPx, cellPx),
+                                        cornerRadius = corner,
+                                    )
+                                } else {
+                                    // 缺失格只留极细描边：网格骨架还在，但不冒充「0」的浅色填充。
+                                    drawRoundRect(
+                                        color = colors.hairlineSoft,
+                                        topLeft = Offset(left, cellTop),
+                                        size = Size(cellPx, cellPx),
+                                        cornerRadius = corner,
+                                        style = Stroke(width = 1.dp.toPx()),
+                                    )
+                                }
                                 if (date == selected) {
                                     // 描边往里收半条线，不然会被格子边界切掉一半。
                                     val half = outline / 2f
@@ -437,6 +487,10 @@ private fun MetricSwitch(selected: YearMetric, onSelect: (YearMetric) -> Unit) {
 private fun Legend(thresholds: DoubleArray, metric: YearMetric, empty: Color, ramp: List<Color>) {
     val swatch = RoundedCornerShape(2.dp)
     Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("无", color = Palette.Dim, fontSize = TokensType.Micro)
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.width(11.dp).height(11.dp).clip(swatch).border(1.dp, Palette.HairlineSoft, swatch))
+        Spacer(Modifier.width(8.dp))
         Text("少", color = Palette.Dim, fontSize = TokensType.Micro)
         Spacer(Modifier.width(6.dp))
         Box(Modifier.width(11.dp).height(11.dp).clip(swatch).background(empty))
@@ -467,9 +521,8 @@ private fun DayDetail(date: LocalDate?, entry: DayUsage?, metric: YearMetric) {
         )
         return
     }
-    val cost = entry?.cost ?: 0.0
-    val tokens = entry?.tokens ?: 0L
     val active = entry?.activeSeconds ?: 0L
+    val values = dayDetailValues(entry, metric, nf)
     // liveRegion：选中的日期变了，读屏会自动把这一行读出来。
     Row(
         modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -482,14 +535,14 @@ private fun DayDetail(date: LocalDate?, entry: DayUsage?, metric: YearMetric) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = if (metric == YearMetric.COST) nf.money(cost) else nf.tokens(tokens),
-            color = Palette.Text,
+            text = values.primary,
+            color = if (values.missing) Palette.Dim else Palette.Text,
             fontSize = TokensType.Value,
             fontFamily = NumericFont,
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            text = if (metric == YearMetric.COST) nf.tokens(tokens) else nf.money(cost),
+            text = values.secondary,
             color = Palette.Dim,
             fontSize = TokensType.Caption,
             fontFamily = NumericFont,
@@ -498,7 +551,11 @@ private fun DayDetail(date: LocalDate?, entry: DayUsage?, metric: YearMetric) {
     }
     Spacer(Modifier.height(4.dp))
     Text(
-        text = if (active > 0) "活跃 ${Fmt.duration(active)}" else "无会话记录",
+        text = when {
+            values.missing -> "无数据"
+            active > 0 -> "活跃 ${Fmt.duration(active)}"
+            else -> "无会话记录"
+        },
         color = Palette.Dim,
         fontSize = TokensType.Micro,
     )

@@ -102,7 +102,29 @@ internal fun DrawScope.usagePoints(
 }
 
 /**
+ * 把 present 掩码切成连续可画的区间。缺失槽位不进任何区间，
+ * 曲线与填充在缺口处断开，不把「没有数据」画成贴底的 0。
+ */
+internal fun presentRuns(present: List<Boolean>): List<IntRange> {
+    val runs = mutableListOf<IntRange>()
+    var start = -1
+    for (index in present.indices) {
+        if (present[index]) {
+            if (start < 0) start = index
+        } else if (start >= 0) {
+            runs += start..(index - 1)
+            start = -1
+        }
+    }
+    if (start >= 0) runs += start..present.lastIndex
+    return runs
+}
+
+/**
  * 首页和桌面 4×4 小组件共用的单调面积图。
+ *
+ * [present] 为空或长度不匹配时按「全部有数据」画；否则只连有数据的相邻槽位，
+ * 缺口两侧各自成段，单独的一个点画成圆点。
  */
 internal fun DrawScope.drawUsageArea(
     values: List<Double>,
@@ -111,19 +133,15 @@ internal fun DrawScope.drawUsageArea(
     reveal: Float = 1f,
     drawIn: Float = 1f,
     topInset: Float = 0f,
+    present: List<Boolean>? = null,
 ) {
     if (values.isEmpty()) return
     val dotRadius = 3.dp.toPx()
     val baseline = size.height - 0.5.dp.toPx()
     val top = topInset + dotRadius + 2.dp.toPx()
     val points = usagePoints(values, reveal, topInset)
-    val line = monotonePath(points)
-    val fill = Path().apply {
-        addPath(line)
-        lineTo(points.last().x, baseline)
-        lineTo(points.first().x, baseline)
-        close()
-    }
+    val mask = present?.takeIf { it.size == values.size } ?: List(values.size) { true }
+    val runs = presentRuns(mask)
     fun clipped(block: DrawScope.() -> Unit) {
         if (drawIn >= 1f) block() else clipRect(right = size.width * drawIn.coerceAtLeast(0f)) { block() }
     }
@@ -135,26 +153,44 @@ internal fun DrawScope.drawUsageArea(
         strokeWidth = 1.dp.toPx(),
     )
     clipped {
-        drawPath(
-            path = fill,
-            brush = Brush.verticalGradient(
-                colors = listOf(color.copy(alpha = 0.28f), color.copy(alpha = 0.02f)),
-                startY = top,
-                endY = baseline,
-            ),
-        )
+        runs.forEach { run ->
+            val runPoints = points.subList(run.first, run.last + 1)
+            if (runPoints.size < 2) return@forEach
+            val line = monotonePath(runPoints)
+            val fill = Path().apply {
+                addPath(line)
+                lineTo(runPoints.last().x, baseline)
+                lineTo(runPoints.first().x, baseline)
+                close()
+            }
+            drawPath(
+                path = fill,
+                brush = Brush.verticalGradient(
+                    colors = listOf(color.copy(alpha = 0.28f), color.copy(alpha = 0.02f)),
+                    startY = top,
+                    endY = baseline,
+                ),
+            )
+        }
     }
     clipped {
-        drawPath(
-            path = line,
-            color = color.copy(alpha = 0.92f),
-            style = Stroke(
-                width = (if (values.size > 60) 1.3.dp else 1.6.dp).toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
-        )
+        runs.forEach { run ->
+            val runPoints = points.subList(run.first, run.last + 1)
+            if (runPoints.size < 2) {
+                drawCircle(color.copy(alpha = 0.92f), dotRadius, runPoints.first())
+                return@forEach
+            }
+            drawPath(
+                path = monotonePath(runPoints),
+                color = color.copy(alpha = 0.92f),
+                style = Stroke(
+                    width = (if (values.size > 60) 1.3.dp else 1.6.dp).toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
+        }
     }
     val dotScale = ((drawIn - 0.85f) / 0.15f).coerceIn(0f, 1f)
-    if (dotScale > 0f) drawCircle(color, dotRadius * dotScale, points.last())
+    if (dotScale > 0f && mask.last()) drawCircle(color, dotRadius * dotScale, points.last())
 }

@@ -104,9 +104,58 @@ class WidgetDataTest {
         assertEquals(3.5, snapshot.weekCost!!, 1e-9)
         assertEquals(20L, snapshot.weekTokens)
         assertEquals(7, snapshot.trend.size)
-        assertEquals(3.5, snapshot.trend.sum(), 1e-9)
+        assertEquals(3.5, snapshot.trend.sumOf { it.cost }, 1e-9)
         assertEquals(200L, snapshot.updatedAt)
         assertEquals(listOf("cli", "api"), snapshot.topTools.map { it.name })
+    }
+
+    @Test
+    fun `trend keeps missing days distinct from real zero`() {
+        val week = WidgetUsageEntry(usage("me", "cli" to 2.0), fetchedAt = 200L)
+
+        val snapshot = mapWidgetSnapshot(settings(), today = null, week = week, zone, now)
+
+        assertEquals(7, snapshot.trend.size)
+        assertTrue("今天有 bucket", snapshot.trend.last().present)
+        assertTrue("其余 6 天是补位出来的", snapshot.trend.dropLast(1).none { it.present })
+    }
+
+    @Test
+    fun `a real zero bucket stays present in the widget trend`() {
+        val zero = Usage(
+            accountHandle = "me",
+            buckets = listOf(
+                Bucket(
+                    source = "cli",
+                    model = "model",
+                    project = "project",
+                    hostname = "host",
+                    bucketStartMillis = at,
+                    inputTokens = 0L,
+                    outputTokens = 0L,
+                    cachedInputTokens = 0L,
+                    reasoningOutputTokens = 0L,
+                    cacheCreation5m = 0L,
+                    cacheCreation1h = 0L,
+                    estimatedCost = 0.0,
+                ),
+            ),
+            sessions = emptyList(),
+            hasAnyData = true,
+            names = UsageNames(),
+            rawJson = "{}",
+        )
+
+        val snapshot = mapWidgetSnapshot(
+            settings(),
+            today = null,
+            week = WidgetUsageEntry(zero, 200L),
+            zone,
+            now,
+        )
+
+        assertTrue("真实的 0 仍然算有数据", snapshot.trend.last().present)
+        assertEquals(0.0, snapshot.trend.last().cost, 1e-9)
     }
 
     @Test

@@ -467,10 +467,12 @@ private fun TokenLine(s: WidgetSnapshot, palette: WidgetPalette) {
  *
  * Row 自己吃掉 Column 剩下的高度（4x6 / 5x6 网格下卡片高度差 10~20% 也不会顶出卡片），
  * 柱子高度按估算出来的图表高度换算，底边对齐。没有数据时这一块显示一句提示，不留空白线。
+ *
+ * 缺失日不画柱子（留透明占位，保持 7 格等宽）；真实 0 仍留一条发丝线。
  */
 @Composable
 private fun Bars(
-    values: List<Double>,
+    values: List<WidgetTrendPoint>,
     palette: WidgetPalette,
     maxBarHeight: Float,
     modifier: GlanceModifier,
@@ -478,23 +480,26 @@ private fun Bars(
     if (values.isEmpty()) {
         EmptyTrend(palette, modifier)
     } else {
-        val max = (values.maxOrNull() ?: 0.0).takeIf { it > 0.0 } ?: 1.0
+        val max = (values.maxOfOrNull { it.cost } ?: 0.0).takeIf { it > 0.0 } ?: 1.0
         Row(modifier = modifier, verticalAlignment = Alignment.Bottom) {
-            values.forEach { value ->
-                val barHeight = if (value <= 0.0) {
-                    // 没数据的那天留一条发丝线，不然看起来像少画了一根。
+            values.forEach { point ->
+                val barHeight = if (point.cost <= 0.0) {
                     2f
                 } else {
-                    ((value / max).toFloat() * maxBarHeight).coerceIn(2f, maxBarHeight.coerceAtLeast(2f))
+                    ((point.cost / max).toFloat() * maxBarHeight).coerceIn(2f, maxBarHeight.coerceAtLeast(2f))
                 }
-                Box(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .padding(horizontal = 2.dp)
-                        .height(barHeight.dp)
-                        .cornerRadius(3.dp)
-                        .background(if (value > 0.0) palette.barActive else palette.barIdle),
-                ) {}
+                val fill = when {
+                    !point.present -> null
+                    point.cost > 0.0 -> palette.barActive
+                    else -> palette.barIdle
+                }
+                val barModifier = GlanceModifier
+                    .defaultWeight()
+                    .padding(horizontal = 2.dp)
+                    .height(barHeight.dp)
+                    .cornerRadius(3.dp)
+                    .let { if (fill != null) it.background(fill) else it }
+                Box(modifier = barModifier) {}
             }
         }
     }
@@ -513,7 +518,7 @@ private fun EmptyTrend(palette: WidgetPalette, modifier: GlanceModifier) {
 
 @Composable
 private fun CostAreaChart(
-    values: List<Double>,
+    values: List<WidgetTrendPoint>,
     formats: NumberFormats,
     palette: WidgetPalette,
     chartHeight: Float,
@@ -528,19 +533,31 @@ private fun CostAreaChart(
     val density = LocalContext.current.resources.displayMetrics.density.coerceAtLeast(1f)
     val widthDp = (LocalSize.current.width - CardPadding * 2).value.coerceIn(160f, 384f)
     val heightDp = chartHeight.coerceIn(32f, 220f)
+    val costs = values.map { it.cost }
+    val present = values.map { it.present }
     val image = remember(values, widthDp, heightDp, density) {
-        costAreaImage(values, widthDp, heightDp, density)
+        costAreaImage(costs, present, widthDp, heightDp, density)
     }
     Image(
         provider = image,
-        contentDescription = "近 7 天每日费用面积图，今天 ${formats.money(values.last())}",
+        contentDescription = if (values.last().present) {
+            "近 7 天每日费用面积图，今天 ${formats.money(values.last().cost)}"
+        } else {
+            "近 7 天每日费用面积图，今天无数据"
+        },
         modifier = modifier,
         contentScale = ContentScale.FillBounds,
         colorFilter = ColorFilter.tint(palette.barActive),
     )
 }
 
-private fun costAreaImage(values: List<Double>, widthDp: Float, heightDp: Float, density: Float): ImageProvider {
+private fun costAreaImage(
+    values: List<Double>,
+    present: List<Boolean>,
+    widthDp: Float,
+    heightDp: Float,
+    density: Float,
+): ImageProvider {
     // 上限 1024px：再大桌面也缩回去，只是白白吃 RemoteViews 的内存。
     val scale = minOf(density, 1024f / widthDp)
     val width = (widthDp * scale).roundToInt()
@@ -550,7 +567,7 @@ private fun costAreaImage(values: List<Double>, widthDp: Float, heightDp: Float,
     CanvasDrawScope().draw(Density(scale), LayoutDirection.Ltr, Canvas(bitmap), Size(width.toFloat(), height.toFloat())) {
         // 留出末点触底时的空间，颜色由桌面的深浅主题着色。
         inset(0f, 0f, 0f, 3f) {
-            drawUsageArea(values, Color.Black, Color.Black.copy(alpha = 0.16f))
+            drawUsageArea(values, Color.Black, Color.Black.copy(alpha = 0.16f), present = present)
         }
     }
     return ImageProvider(bitmap.asAndroidBitmap())

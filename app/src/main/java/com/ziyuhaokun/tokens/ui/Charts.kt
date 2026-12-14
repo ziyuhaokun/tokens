@@ -68,6 +68,8 @@ fun AreaChart(
     description: String? = null,
     pointLabels: List<String> = emptyList(),
     formatValue: ((Double) -> String)? = null,
+    /** 与 [values] 对齐；false 的槽位不画点、气泡显示「无数据」。 */
+    present: List<Boolean> = emptyList(),
 ) {
     val colors = LocalTokensColors.current
     val motion = LocalMotionEnabled.current
@@ -206,6 +208,7 @@ fun AreaChart(
                 baselineColor = baselineColor,
                 drawIn = drawIn.value,
                 topInset = topInsetPx,
+                present = present,
             )
 
             // 底部中间小刻度（4dp 高，对齐桌面端 RecentUsagePlot）
@@ -252,14 +255,19 @@ fun AreaChart(
             if (scrub > 0f && index in shown.indices && index < to.size) {
                 val point = usagePoints(shown, topInset = topInsetPx)[index]
                 val label = pointLabels.getOrNull(index).orEmpty()
-                val money = formatValue!!(to[index])
+                val missing = present.size == to.size && !present[index]
+                val valueText = if (missing) "无数据" else formatValue!!(to[index])
                 val bubbleText = textMeasurer.measure(
                     text = buildAnnotatedString {
                         if (label.isNotEmpty()) {
                             withStyle(SpanStyle(color = muted)) { append(label) }
                             append("  ")
                         }
-                        withStyle(SpanStyle(color = bubbleTextColor, fontWeight = FontWeight.Medium)) { append(money) }
+                        if (missing) {
+                            withStyle(SpanStyle(color = muted)) { append(valueText) }
+                        } else {
+                            withStyle(SpanStyle(color = bubbleTextColor, fontWeight = FontWeight.Medium)) { append(valueText) }
+                        }
                     },
                     style = TextStyle(fontSize = TokensType.Micro, fontFamily = NumericFont),
                     maxLines = 1,
@@ -277,14 +285,16 @@ fun AreaChart(
                     end = Offset(point.x, size.height - 1.dp.toPx()),
                     strokeWidth = 1.dp.toPx(),
                 )
-                val markerR = 4.dp.toPx()
-                drawCircle(markerFill.copy(alpha = scrub), markerR, point)
-                drawCircle(
-                    color = chartInk.copy(alpha = scrub),
-                    radius = markerR,
-                    center = point,
-                    style = Stroke(width = 1.5.dp.toPx()),
-                )
+                if (!missing) {
+                    val markerR = 4.dp.toPx()
+                    drawCircle(markerFill.copy(alpha = scrub), markerR, point)
+                    drawCircle(
+                        color = chartInk.copy(alpha = scrub),
+                        radius = markerR,
+                        center = point,
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(bubbleTop.copy(alpha = scrub), bubbleBottom.copy(alpha = scrub)),
