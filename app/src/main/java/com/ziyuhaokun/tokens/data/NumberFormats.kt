@@ -4,6 +4,20 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
+ * 金额的三段结构：货币符号、整数（负号跟着整数）、小数。
+ *
+ * 视图只消费字段，不再从格式化字符串里 takeWhile / filter 反解。
+ * [integerDigits] 是给字号档位与「省小数」规则用的纯数字视图。
+ */
+data class MoneyParts(
+    val symbol: String,
+    val integer: String,
+    val decimals: String,
+) {
+    val integerDigits: String get() = integer.filter { it.isDigit() }
+}
+
+/**
  * 数字怎么显示：货币（美元 / 人民币）和 token 单位（K/M/B / 万/亿）。
  *
  * 纯 Kotlin，不依赖 Android：App 里通过 LocalNumberFormats 拿，
@@ -26,11 +40,20 @@ data class NumberFormats(
     /** 带千分位：$2,460.18 / ¥17,467.28。 */
     fun money(usd: Double): String = symbol + String.format(Locale.US, "%,.2f", convert(usd))
 
-    /** 拆成 "$578" + ".22"：大号整数 + 小号小数。整数段以货币符号开头。 */
-    fun moneyParts(usd: Double): Pair<String, String> {
+    /**
+     * 金额拆成三段：符号 / 整数（带负号）/ 小数。
+     *
+     * 大号数字排版直接消费三段，不再从格式化后的字符串里反解符号。
+     * 拼回去的顺序固定是 symbol + integer + decimals。
+     */
+    fun moneyParts(usd: Double): MoneyParts {
         val text = String.format(Locale.US, "%,.2f", convert(usd))
         val dot = text.indexOf('.')
-        return if (dot < 0) symbol + text to ".00" else symbol + text.substring(0, dot) to text.substring(dot)
+        return if (dot < 0) {
+            MoneyParts(symbol, text, ".00")
+        } else {
+            MoneyParts(symbol, text.substring(0, dot), text.substring(dot))
+        }
     }
 
     fun tokens(value: Long): String = when (units) {

@@ -29,6 +29,7 @@ import com.ziyuhaokun.tokens.data.ReceiptBuilder
 import com.ziyuhaokun.tokens.data.ReceiptData
 import com.ziyuhaokun.tokens.data.ReceiptLanguage
 import com.ziyuhaokun.tokens.data.ReceiptStyle
+import com.ziyuhaokun.tokens.data.SettingsChange
 import com.ziyuhaokun.tokens.data.StoredSettings
 import com.ziyuhaokun.tokens.data.ThemeMode
 import com.ziyuhaokun.tokens.data.UpdateState
@@ -86,7 +87,7 @@ fun AppRoot(
         if (reveal.snapshot != null) return
         val motion = stored?.motion ?: true
         if (!motion) {
-            scope.launch { container.settings.saveThemeMode(mode) }
+            scope.launch { container.settings.save(SettingsChange.Theme(mode)) }
             return
         }
         scope.launch {
@@ -105,7 +106,7 @@ fun AppRoot(
                 withFrameNanos { }
             }
             themeOverride = mode
-            container.settings.saveThemeMode(mode)
+            container.settings.save(SettingsChange.Theme(mode))
             if (shot != null) {
                 reveal.radius.animateTo(
                     targetValue = farthestCornerDistance(reveal.center, reveal.size),
@@ -254,16 +255,15 @@ private fun AppShell(
                                 settings = stored,
                                 versionName = versionName,
                                 onBack = onCloseSettings,
-                                onThemeMode = { mode -> onSwitchTheme(mode, null) },
+                                onChange = { change ->
+                                    // 主题要播圆形揭开，其余设置直接落盘。
+                                    if (change is SettingsChange.Theme) {
+                                        onSwitchTheme(change.mode, null)
+                                    } else {
+                                        scope.launch { container.settings.save(change) }
+                                    }
+                                },
                                 onThemeModeAt = { mode, at -> onSwitchTheme(mode, at) },
-                                onAccent = { scope.launch { container.settings.saveAccent(it) } },
-                                onFontScale = { scope.launch { container.settings.saveFontScale(it) } },
-                                onMotion = { scope.launch { container.settings.saveMotion(it) } },
-                                onCurrency = { scope.launch { container.settings.saveCurrency(it) } },
-                                onCnyPerUsd = { scope.launch { container.settings.saveCnyPerUsd(it) } },
-                                onUnits = { scope.launch { container.settings.saveUnits(it) } },
-                                onReceiptStyle = { scope.launch { container.settings.saveReceiptStyle(it) } },
-                                onReceiptLanguage = { scope.launch { container.settings.saveReceiptLanguage(it) } },
                                 onPreviewReceipt = ::printReceipt,
                                 canPinWidget = remember { container.widgetSync.canPin() },
                                 onPinWidget = container.widgetSync::pin,

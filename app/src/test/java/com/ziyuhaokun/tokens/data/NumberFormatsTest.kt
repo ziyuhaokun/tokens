@@ -19,16 +19,25 @@ class NumberFormatsTest {
     }
 
     @Test
-    fun `usd moneyParts splits integer and decimals`() {
-        assertEquals("$578" to ".22", usdEn.moneyParts(578.22))
-        assertEquals("$0" to ".30", usdEn.moneyParts(0.3))
-        assertEquals("$0" to ".00", usdEn.moneyParts(0.0))
+    fun `usd moneyParts gives symbol integer and decimals as separate parts`() {
+        assertEquals(MoneyParts("$", "578", ".22"), usdEn.moneyParts(578.22))
+        assertEquals(MoneyParts("$", "0", ".30"), usdEn.moneyParts(0.3))
+        assertEquals(MoneyParts("$", "0", ".00"), usdEn.moneyParts(0.0))
+    }
+
+    @Test
+    fun `negative moneyParts keeps the sign on the integer and out of the digits view`() {
+        assertEquals(MoneyParts("$", "-1", ".50"), usdEn.moneyParts(-1.5))
+        assertEquals("1", usdEn.moneyParts(-1.5).integerDigits)
+        assertEquals(MoneyParts("$", "-1,234", ".50"), usdEn.moneyParts(-1234.5))
+        assertEquals("1234", usdEn.moneyParts(-1234.5).integerDigits)
     }
 
     @Test
     fun `cny converts from usd with the configured rate`() {
         assertEquals("¥710.00", cny.money(100.0))
-        assertEquals("¥17,467" to ".28", cny.moneyParts(2460.18))
+        assertEquals(MoneyParts("¥", "17,467", ".28"), cny.moneyParts(2460.18))
+        assertEquals("17467", cny.moneyParts(2460.18).integerDigits)
         assertEquals("¥0.00", cny.money(0.0))
         // 汇率可改
         assertEquals("¥720.00", cny.copy(cnyPerUsd = 7.2).money(100.0))

@@ -5,20 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ziyuhaokun.tokens.data.FreshnessPolicy
-import com.ziyuhaokun.tokens.data.StoredSettings
+import com.ziyuhaokun.tokens.data.LoadEvent
 import com.ziyuhaokun.tokens.data.TimeWindow
 import com.ziyuhaokun.tokens.data.Usage
+import com.ziyuhaokun.tokens.data.UsageLoadMachine
 import com.ziyuhaokun.tokens.data.UsageRepository
 import com.ziyuhaokun.tokens.data.YearAgg
 import com.ziyuhaokun.tokens.data.YearData
 import com.ziyuhaokun.tokens.data.YearMetric
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Immutable
@@ -47,23 +46,64 @@ class HeatmapViewModel(
     private val _state = MutableStateFlow(HeatmapState())
     val state: StateFlow<HeatmapState> = _state.asStateFlow()
 
-    private var inflight: Job? = null
-    private var loadedAt: Long = 0L
-    private var settings: StoredSettings? = null
     private var visible = false
 
-    init {
-        viewModelScope.launch {
-            repository.settings.collect { stored ->
-                val previous = settings
-                settings = stored
-                if (previous != null && previous.cacheScope == stored.cacheScope) return@collect
+    private val machine = UsageLoadMachine(
+        settings = repository.settings,
+        cached = { stored, window -> repository.cachedYear(stored, window) },
+        load = { stored, window -> repository.loadYear(stored, window) },
+        freshness = FRESHNESS,
+        now = now,
+        scope = viewModelScope,
+        onEvent = ::reduce,
+        // 保持 Heatmap 原来的口径：缓存回退，或失败时屏上还留着旧数据，都算 stale。
+        staleOf = { snapshot, hasData -> snapshot.fromCache || (snapshot.error != null && hasData) },
+        hasData = { _state.value.data != null },
+        // 热力图不在空屏时用缓存覆盖：屏幕上已经有更新的结果。
+        cacheFirst = { hasData -> !hasData },
+        // 不可见就不拉：整年响应约 1.5MB，不该拦着首屏。
+        loadOnIdentityChange = { visible },
+    )
 
-                // 身份变了（含第一次拿到设置）：丢掉旧账号的数据。
-                inflight?.cancel()
-                loadedAt = 0L
-                _state.value = HeatmapState(metric = _state.value.metric)
-                if (visible && stored.configured) load()
+    init {
+        machine.start()
+    }
+
+    private suspend fun reduce(event: LoadEvent) {
+        when (event) {
+            is LoadEvent.SettingsUpdated -> Unit
+
+            // 身份变了（含第一次拿到设置）：丢掉旧账号的数据。
+            is LoadEvent.IdentityChanged -> _state.value = HeatmapState(metric = _state.value.metric)
+            is LoadEvent.Clearing -> _state.value = HeatmapState(metric = _state.value.metric)
+
+            is LoadEvent.Cache -> {
+                val usage = event.usage ?: return
+                val data = build(usage, event.window)
+                _state.update {
+                    it.copy(
+                        accountHandle = usage.accountHandle ?: it.accountHandle,
+                        data = data ?: it.data,
+                        fetchedAt = event.fetchedAt,
+                        stale = true,
+                    )
+                }
+            }
+
+            is LoadEvent.Loading -> _state.update { it.copy(loading = true, error = null) }
+
+            is LoadEvent.Result -> {
+                val data = event.usage?.let { build(it, event.window) }
+                _state.update {
+                    it.copy(
+                        accountHandle = event.usage?.accountHandle ?: it.accountHandle,
+                        data = data ?: it.data,
+                        fetchedAt = event.fetchedAt ?: it.fetchedAt,
+                        loading = false,
+                        error = event.error,
+                        stale = event.stale,
+                    )
+                }
             }
         }
     }
@@ -71,10 +111,10 @@ class HeatmapViewModel(
     fun onShown() {
         visible = true
         val current = _state.value
-        val fresh = current.data != null && FRESHNESS.isFresh(now(), loadedAt)
+        val fresh = current.data != null && machine.isFresh()
         if (fresh && !current.stale) return
-        if (inflight?.isActive == true) return
-        load()
+        if (machine.isLoading()) return
+        machine.load()
     }
 
     fun onHidden() {
@@ -87,53 +127,10 @@ class HeatmapViewModel(
         onShown()
     }
 
-    fun refresh() = load()
+    fun refresh() = machine.load()
 
     fun selectMetric(metric: YearMetric) {
         if (metric != _state.value.metric) _state.update { it.copy(metric = metric) }
-    }
-
-    private fun load() {
-        // 设置还没到：init 里的收集器拿到设置后会按 visible 补一次。
-        val stored = settings ?: return
-        if (!stored.configured) return
-        inflight?.cancel()
-        inflight = viewModelScope.launch {
-            // 缓存读取、网络请求、聚合共用同一个窗口，避免正好跨零点时三处按不同日期算。
-            val window = TimeWindow.now()
-
-            // 还没有数据时先把缓存摆上去，网络慢也不至于一直空着。
-            if (_state.value.data == null) {
-                repository.cachedYear(stored, window)?.let { cached ->
-                    val data = build(cached.usage, window)
-                    _state.update {
-                        it.copy(
-                            accountHandle = cached.usage?.accountHandle ?: it.accountHandle,
-                            data = data ?: it.data,
-                            fetchedAt = cached.fetchedAt,
-                            stale = true,
-                        )
-                    }
-                }
-            }
-
-            _state.update { it.copy(loading = true, error = null) }
-
-            val snapshot = repository.loadYear(stored, window)
-            val data = build(snapshot.usage, window)
-            // 只有成功才刷新「刚拉过」的时间；失败也计时会让自动重试白等 10 分钟。
-            if (snapshot.error == null) loadedAt = now()
-            _state.update {
-                it.copy(
-                    accountHandle = snapshot.usage?.accountHandle ?: it.accountHandle,
-                    data = data ?: it.data,
-                    fetchedAt = snapshot.fetchedAt ?: it.fetchedAt,
-                    loading = false,
-                    error = snapshot.error,
-                    stale = snapshot.fromCache || (snapshot.error != null && it.data != null),
-                )
-            }
-        }
     }
 
     /** 365 天聚合放到后台线程，别在主线程上折腾 1.5MB 的数据。 */

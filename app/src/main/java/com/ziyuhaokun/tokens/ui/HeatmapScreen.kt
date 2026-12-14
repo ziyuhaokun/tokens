@@ -138,8 +138,8 @@ private fun YearHero(data: YearData, metric: YearMetric) {
         Spacer(Modifier.height(8.dp))
         // BigMoney 自己会把 "$" 拆成小号前缀，这里不用手工拆。
         if (metric == YearMetric.COST) {
-            val (integer, decimals) = nf.moneyParts(data.totalCost)
-            BigMoney(integer = integer, decimals = decimals)
+            val parts = nf.moneyParts(data.totalCost)
+            BigMoney(integer = parts.integer, decimals = parts.decimals, symbol = parts.symbol)
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "${data.activeDays} 天有用量 · ${nf.tokens(data.totalTokens)} tokens",

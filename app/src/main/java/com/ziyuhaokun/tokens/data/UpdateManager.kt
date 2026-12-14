@@ -104,7 +104,7 @@ class UpdateManager(
     private suspend fun check(manual: Boolean, now: Long = System.currentTimeMillis()) {
         try {
             val info = api.fetchLatest()
-            settings.saveLastUpdateCheck(now)
+            settings.save(SettingsChange.LastUpdateCheck(now))
             // 远端只有 tag（versionName），下载前拿不到 APK 的 versionCode；
             // 这里按 versionName 判断是否值得提示，安装前再用 versionCode 严格复核。
             if (info != null && UpdateLogic.shouldPrompt(info.version, currentVersion)) {
@@ -270,7 +270,7 @@ class UpdateManager(
     fun skipThisVersion() {
         val tag = (_state.value as? UpdateState.Available)?.info?.tag
         _dialogOpen.value = false
-        if (tag != null) scope.launch { settings.saveSkippedVersion(tag) }
+        if (tag != null) scope.launch { settings.save(SettingsChange.SkippedVersion(tag)) }
     }
 
     /**

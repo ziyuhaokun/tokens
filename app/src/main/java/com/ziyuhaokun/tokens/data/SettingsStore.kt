@@ -2,6 +2,7 @@ package com.ziyuhaokun.tokens.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -112,24 +113,112 @@ data class StoredSettings(
     }
 }
 
-class SettingsStore(private val context: Context) {
+/**
+ * 一次设置写入。界面只说「改了什么」，校验、加密、镜像、迁移都留在 SettingsStore。
+ *
+ * 每个 case 带类型化载荷，不用 Any：加一项设置只加一个 case，
+ * 界面侧只多一个 `onChange(SettingsChange.Xxx(...))` 调用点。
+ */
+sealed interface SettingsChange {
+    data class TimeRange(val range: Range) : SettingsChange
+    data class Theme(val mode: ThemeMode) : SettingsChange
+    data class Accent(val accent: AccentChoice) : SettingsChange
+    data class FontScale(val scale: FontScaleChoice) : SettingsChange
+    data class Motion(val enabled: Boolean) : SettingsChange
+    data class Currency(val currency: CurrencyChoice) : SettingsChange
+    data class CnyPerUsd(val rate: Double) : SettingsChange
+    data class Units(val style: UnitStyle) : SettingsChange
+    // 嵌套类名和枚举同名：载荷类型必须写全名，否则会解析成嵌套类自己。
+    data class ReceiptStyle(val style: com.ziyuhaokun.tokens.data.ReceiptStyle) : SettingsChange
+    data class ReceiptLanguage(val language: com.ziyuhaokun.tokens.data.ReceiptLanguage) : SettingsChange
+    data class LastUpdateCheck(val millis: Long) : SettingsChange
+    data class SkippedVersion(val tag: String) : SettingsChange
+}
 
-    private object Keys {
-        val apiKeyBlob = stringPreferencesKey("api_key_blob")
-        val baseUrl = stringPreferencesKey("base_url")
-        val rangeId = stringPreferencesKey("range_id")
-        val themeMode = stringPreferencesKey("theme_mode")
-        val accent = stringPreferencesKey("accent")
-        val fontScale = stringPreferencesKey("font_scale")
-        val motion = booleanPreferencesKey("motion")
-        val currency = stringPreferencesKey("currency")
-        val cnyPerUsd = doublePreferencesKey("cny_per_usd")
-        val units = stringPreferencesKey("units")
-        val receiptStyle = stringPreferencesKey("receipt_style")
-        val receiptLanguage = stringPreferencesKey("receipt_language")
-        val lastUpdateCheck = longPreferencesKey("last_update_check")
-        val skippedVersion = stringPreferencesKey("skipped_version")
+/** 一次写入的结果。被拒时不落盘，调用方不需要知道具体是哪条规则。 */
+sealed interface SaveResult {
+    data object Accepted : SaveResult
+    data class Rejected(val reason: String) : SaveResult
+}
+
+/** 设置项的物理 key。读写两侧只在这一个对象里对齐。 */
+internal object SettingsKeys {
+    val apiKeyBlob = stringPreferencesKey("api_key_blob")
+    val baseUrl = stringPreferencesKey("base_url")
+    val rangeId = stringPreferencesKey("range_id")
+    val themeMode = stringPreferencesKey("theme_mode")
+    val accent = stringPreferencesKey("accent")
+    val fontScale = stringPreferencesKey("font_scale")
+    val motion = booleanPreferencesKey("motion")
+    val currency = stringPreferencesKey("currency")
+    val cnyPerUsd = doublePreferencesKey("cny_per_usd")
+    val units = stringPreferencesKey("units")
+    val receiptStyle = stringPreferencesKey("receipt_style")
+    val receiptLanguage = stringPreferencesKey("receipt_language")
+    val lastUpdateCheck = longPreferencesKey("last_update_check")
+    val skippedVersion = stringPreferencesKey("skipped_version")
+}
+
+/**
+ * 把一个变更写进 Preferences。纯函数，不碰 DataStore，所以能在 JVM 上直接钉住行为。
+ * 汇率越界返回 [SaveResult.Rejected] 且一个 key 都不写。
+ */
+internal fun SettingsChange.applyTo(prefs: MutablePreferences): SaveResult = when (this) {
+    is SettingsChange.TimeRange -> {
+        prefs[SettingsKeys.rangeId] = range.id
+        SaveResult.Accepted
     }
+    is SettingsChange.Theme -> {
+        prefs[SettingsKeys.themeMode] = mode.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.Accent -> {
+        prefs[SettingsKeys.accent] = accent.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.FontScale -> {
+        prefs[SettingsKeys.fontScale] = scale.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.Motion -> {
+        prefs[SettingsKeys.motion] = enabled
+        SaveResult.Accepted
+    }
+    is SettingsChange.Currency -> {
+        prefs[SettingsKeys.currency] = currency.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.CnyPerUsd -> {
+        if (rate !in CNY_RATE_RANGE) {
+            SaveResult.Rejected("汇率超出 $CNY_RATE_RANGE")
+        } else {
+            prefs[SettingsKeys.cnyPerUsd] = rate
+            SaveResult.Accepted
+        }
+    }
+    is SettingsChange.Units -> {
+        prefs[SettingsKeys.units] = style.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.ReceiptStyle -> {
+        prefs[SettingsKeys.receiptStyle] = style.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.ReceiptLanguage -> {
+        prefs[SettingsKeys.receiptLanguage] = language.id
+        SaveResult.Accepted
+    }
+    is SettingsChange.LastUpdateCheck -> {
+        prefs[SettingsKeys.lastUpdateCheck] = millis
+        SaveResult.Accepted
+    }
+    is SettingsChange.SkippedVersion -> {
+        prefs[SettingsKeys.skippedVersion] = tag
+        SaveResult.Accepted
+    }
+}
+
+class SettingsStore(private val context: Context) {
 
     /**
      * 主题的同步镜像。DataStore 是异步的，冷启动第一帧还拿不到设置，会先按系统主题画一帧，
@@ -167,26 +256,26 @@ class SettingsStore(private val context: Context) {
         // 旧版本写进来的 http:// 地址在读取时也要拦住：地址无效就连 key 一起失效，
         // 不能因为「存的时候没问题」就带着旧 key 换到默认域名。
         val credentials = resolveStoredCredentials(
-            keyBlob = prefs[Keys.apiKeyBlob],
-            rawBaseUrl = prefs[Keys.baseUrl],
+            keyBlob = prefs[SettingsKeys.apiKeyBlob],
+            rawBaseUrl = prefs[SettingsKeys.baseUrl],
             decrypt = ::decryptCached,
         )
         StoredSettings(
             apiKey = credentials.apiKey,
             baseUrl = credentials.baseUrl,
             serverAddressInvalid = credentials.serverAddressInvalid,
-            range = Range.fromId(prefs[Keys.rangeId]),
-            themeMode = ThemeMode.fromId(prefs[Keys.themeMode]),
-            accent = AccentChoice.fromId(prefs[Keys.accent]),
-            fontScale = FontScaleChoice.fromId(prefs[Keys.fontScale]),
-            motion = prefs[Keys.motion] ?: true,
-            currency = CurrencyChoice.fromId(prefs[Keys.currency]),
-            cnyPerUsd = prefs[Keys.cnyPerUsd]?.takeIf { it in CNY_RATE_RANGE } ?: DEFAULT_CNY_PER_USD,
-            units = UnitStyle.fromId(prefs[Keys.units]),
-            receiptStyle = ReceiptStyle.fromId(prefs[Keys.receiptStyle]),
-            receiptLanguage = ReceiptLanguage.fromId(prefs[Keys.receiptLanguage]),
-            lastUpdateCheck = prefs[Keys.lastUpdateCheck] ?: 0L,
-            skippedVersion = prefs[Keys.skippedVersion],
+            range = Range.fromId(prefs[SettingsKeys.rangeId]),
+            themeMode = ThemeMode.fromId(prefs[SettingsKeys.themeMode]),
+            accent = AccentChoice.fromId(prefs[SettingsKeys.accent]),
+            fontScale = FontScaleChoice.fromId(prefs[SettingsKeys.fontScale]),
+            motion = prefs[SettingsKeys.motion] ?: true,
+            currency = CurrencyChoice.fromId(prefs[SettingsKeys.currency]),
+            cnyPerUsd = prefs[SettingsKeys.cnyPerUsd]?.takeIf { it in CNY_RATE_RANGE } ?: DEFAULT_CNY_PER_USD,
+            units = UnitStyle.fromId(prefs[SettingsKeys.units]),
+            receiptStyle = ReceiptStyle.fromId(prefs[SettingsKeys.receiptStyle]),
+            receiptLanguage = ReceiptLanguage.fromId(prefs[SettingsKeys.receiptLanguage]),
+            lastUpdateCheck = prefs[SettingsKeys.lastUpdateCheck] ?: 0L,
+            skippedVersion = prefs[SettingsKeys.skippedVersion],
         ).also { mirrorTheme(it.themeMode) }
     }.flowOn(Dispatchers.Default)
 
@@ -201,66 +290,27 @@ class SettingsStore(private val context: Context) {
         // Keystore 加密（首次还要现场生成密钥）可能要几百毫秒，不能在调用方（主线程）上做。
         val blob = withContext(Dispatchers.Default) { SecretBox.encrypt(apiKey.trim()) } ?: return false
         context.tokensDataStore.edit { prefs ->
-            prefs[Keys.apiKeyBlob] = blob
-            prefs[Keys.baseUrl] = url
+            prefs[SettingsKeys.apiKeyBlob] = blob
+            prefs[SettingsKeys.baseUrl] = url
         }
         return true
     }
 
     suspend fun clearCredentials() {
         context.tokensDataStore.edit { prefs ->
-            prefs.remove(Keys.apiKeyBlob)
+            prefs.remove(SettingsKeys.apiKeyBlob)
         }
     }
 
-    suspend fun saveRange(range: Range) {
-        context.tokensDataStore.edit { it[Keys.rangeId] = range.id }
-    }
-
-    suspend fun saveThemeMode(mode: ThemeMode) {
-        context.tokensDataStore.edit { it[Keys.themeMode] = mode.id }
-    }
-
-    suspend fun saveAccent(accent: AccentChoice) {
-        context.tokensDataStore.edit { it[Keys.accent] = accent.id }
-    }
-
-    suspend fun saveFontScale(choice: FontScaleChoice) {
-        context.tokensDataStore.edit { it[Keys.fontScale] = choice.id }
-    }
-
-    suspend fun saveMotion(enabled: Boolean) {
-        context.tokensDataStore.edit { it[Keys.motion] = enabled }
-    }
-
-    suspend fun saveCurrency(choice: CurrencyChoice) {
-        context.tokensDataStore.edit { it[Keys.currency] = choice.id }
-    }
-
-    /** 汇率超出合理范围（例如手滑输成 71）就不存，返回 false。 */
-    suspend fun saveCnyPerUsd(rate: Double): Boolean {
-        if (rate !in CNY_RATE_RANGE) return false
-        context.tokensDataStore.edit { it[Keys.cnyPerUsd] = rate }
-        return true
-    }
-
-    suspend fun saveUnits(style: UnitStyle) {
-        context.tokensDataStore.edit { it[Keys.units] = style.id }
-    }
-
-    suspend fun saveReceiptStyle(style: ReceiptStyle) {
-        context.tokensDataStore.edit { it[Keys.receiptStyle] = style.id }
-    }
-
-    suspend fun saveReceiptLanguage(language: ReceiptLanguage) {
-        context.tokensDataStore.edit { it[Keys.receiptLanguage] = language.id }
-    }
-
-    suspend fun saveLastUpdateCheck(millis: Long) {
-        context.tokensDataStore.edit { it[Keys.lastUpdateCheck] = millis }
-    }
-
-    suspend fun saveSkippedVersion(tag: String) {
-        context.tokensDataStore.edit { it[Keys.skippedVersion] = tag }
+    /**
+     * 唯一的普通设置写入口。校验在 [applyTo] 里，被拒时 DataStore 一个字节都不写。
+     * 加密与身份方法仍分开：它们要返回成功与否，还要碰 Keystore。
+     */
+    suspend fun save(change: SettingsChange): SaveResult {
+        var result: SaveResult = SaveResult.Accepted
+        context.tokensDataStore.edit { prefs ->
+            result = change.applyTo(prefs)
+        }
+        return result
     }
 }

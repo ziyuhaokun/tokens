@@ -9,7 +9,6 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /** 更新流程里的失败。message 直接给用户看，所以不带原始报文。 */
 class UpdateException(message: String) : Exception(message)
@@ -23,25 +22,8 @@ class UpdateException(message: String) : Exception(message)
  */
 class UpdateApi(
     private val repo: String = UPDATE_REPO,
-    private val metaClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build(),
-    private val downloadClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        // 不设整体超时：慢网下 3MB 也可能要一会儿，卡住由读超时兜底。
-        .addNetworkInterceptor { chain ->
-            val request = chain.request()
-            if (!UpdateLogic.isAllowedDownloadUrl(request.url)) {
-                throw IOException("blocked host ${request.url.host}")
-            }
-            chain.proceed(request)
-        }
-        .build(),
+    private val metaClient: OkHttpClient = HttpClients.meta(),
+    private val downloadClient: OkHttpClient = HttpClients.download(),
 ) {
     /** 最新正式 Release。仓库没有 Release / 没有可用 APK 返回 null。 */
     suspend fun fetchLatest(): ReleaseInfo? = withContext(Dispatchers.IO) {

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.ziyuhaokun.tokens.data.MoneyParts
 
 /**
  * 「$」小号弱灰 +「41」大号 JetBrains Mono Light +「.20」小号次灰 —— 精准对齐桌面端 RecentUsageBigNumber。
@@ -33,17 +34,16 @@ fun BigMoney(
     integer: String,
     decimals: String,
     modifier: Modifier = Modifier,
+    symbol: String = "",
     size: TextUnit = TokensType.Display,
     minSize: TextUnit = 22.sp,
-    sizing: Pair<String, String>? = null,
+    sizing: MoneyParts? = null,
 ) {
-    val prefix = integer.takeWhile { !it.isDigit() && it != '-' }
-    val digits = integer.drop(prefix.length)
     val accent = Palette.Accent
     val muted = Palette.Muted
     val dim = Palette.Dim
-    val text = remember(prefix, digits, decimals, accent, muted, dim) {
-        moneyText(prefix, digits, decimals, accent, muted, dim)
+    val text = remember(symbol, integer, decimals, accent, muted, dim) {
+        moneyText(symbol, integer, decimals, accent, muted, dim)
     }
     val baseStyle = TextStyle(
         color = accent,
@@ -67,11 +67,10 @@ fun BigMoney(
     BoxWithConstraints(modifier = modifier) {
         val maxWidth = constraints.maxWidth
         val fitted = remember(sizing, maxWidth, size, minSize, accent, muted, dim) {
-            val sizingPrefix = sizing.first.takeWhile { !it.isDigit() && it != '-' }
             val sizingText = moneyText(
-                prefix = sizingPrefix,
-                digits = sizing.first.drop(sizingPrefix.length),
-                decimals = sizing.second,
+                symbol = sizing.symbol,
+                digits = sizing.integer,
+                decimals = sizing.decimals,
                 accent = accent,
                 muted = muted,
                 dim = dim,
@@ -108,15 +107,15 @@ fun BigMoney(
 
 /** 「$」50% 小号 +「41」44pt Light 紧字距 +「.20」62% 小号。 */
 private fun moneyText(
-    prefix: String,
+    symbol: String,
     digits: String,
     decimals: String,
     accent: Color,
     muted: Color,
     dim: Color,
 ) = buildAnnotatedString {
-    if (prefix.isNotEmpty()) {
-        withStyle(SpanStyle(color = dim, fontSize = 0.50.em, fontWeight = FontWeight.Light)) { append(prefix) }
+    if (symbol.isNotEmpty()) {
+        withStyle(SpanStyle(color = dim, fontSize = 0.50.em, fontWeight = FontWeight.Light)) { append(symbol) }
         withStyle(SpanStyle(fontSize = 0.08.em)) { append(' ') }
     }
     withStyle(SpanStyle(color = accent, letterSpacing = (-0.055).em, fontWeight = FontWeight.Light)) {

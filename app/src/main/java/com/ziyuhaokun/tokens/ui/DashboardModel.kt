@@ -67,9 +67,9 @@ internal fun formatMetricValue(value: Double, metric: DetailMetric, nf: NumberFo
 
 /** 环心金额：超过 100 省去小数位，保证 6 位数字在 88dp 环心里依然清晰。 */
 internal fun formatCenterCost(cost: Double, nf: NumberFormats): String {
-    val (integer, decimals) = nf.moneyParts(cost)
-    val digitsOnly = integer.filter { it.isDigit() }
-    return if (digitsOnly.length >= 3) integer else integer + decimals
+    val parts = nf.moneyParts(cost)
+    val integer = parts.symbol + parts.integer
+    return if (parts.integerDigits.length >= 3) integer else integer + parts.decimals
 }
 
 internal fun formatShare(share: Double): String {

@@ -56,6 +56,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.ziyuhaokun.tokens.AppContainer
 import com.ziyuhaokun.tokens.data.AccentChoice
+import com.ziyuhaokun.tokens.data.MoneyParts
 import com.ziyuhaokun.tokens.data.NumberFormats
 import com.ziyuhaokun.tokens.data.ThemeMode
 import com.ziyuhaokun.tokens.ui.DarkTokensColors
@@ -419,11 +420,9 @@ private fun MoneyLine(
     modifier: GlanceModifier = GlanceModifier,
     compact: Boolean = false,
 ) {
-    val (integer, decimals) = if (value == null) "—" to "" else formats.moneyParts(value)
-    // 开头的非数字部分就是货币符号（负号 / 「—」留在数字里）。
-    val prefix = integer.takeWhile { !it.isDigit() && it != '-' && it != '—' }
-    val digits = integer.drop(prefix.length)
-    val preferredSize = moneyDigitsSize(integer.length, sizeClass)
+    val parts = if (value == null) MoneyParts("", "—", "") else formats.moneyParts(value)
+    // 字号档位保持含货币符号的旧口径，C4 不改变任何一档的触发点。
+    val preferredSize = moneyDigitsSize((parts.symbol + parts.integer).length, sizeClass)
     val digitsSize = if (compact) minOf(preferredSize.value, 22f).sp else preferredSize
     val fractionSize = moneyFractionSize(digitsSize)
     Column(modifier = modifier) {
@@ -431,21 +430,21 @@ private fun MoneyLine(
         Spacer(GlanceModifier.height(2.dp))
         // Glance 没有 alignByBaseline，只能按底边对齐，视觉上和基线对齐基本一致。
         Row(verticalAlignment = Alignment.Bottom) {
-            if (prefix.isNotEmpty()) {
+            if (parts.symbol.isNotEmpty()) {
                 Text(
-                    text = prefix,
+                    text = parts.symbol,
                     style = TextStyle(color = palette.secondary, fontSize = fractionSize),
                     maxLines = 1,
                 )
             }
             Text(
-                text = digits,
+                text = parts.integer,
                 style = TextStyle(color = palette.primary, fontSize = digitsSize),
                 maxLines = 1,
             )
-            if (decimals.isNotEmpty()) {
+            if (parts.decimals.isNotEmpty()) {
                 Text(
-                    text = decimals,
+                    text = parts.decimals,
                     style = TextStyle(color = palette.secondary, fontSize = fractionSize),
                     maxLines = 1,
                 )

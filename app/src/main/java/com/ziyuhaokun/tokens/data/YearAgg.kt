@@ -4,12 +4,19 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** 一天的量，热力图一格。 */
+/**
+ * 一天的量，热力图一格。
+ *
+ * [present] 为 false 表示这一天没有任何 bucket / 会话，是补位出来的；
+ * [hasUsage] 仍然是「有没有量」的派生值，两者不能互相替代：
+ * 真实存在但全 0 的一天 present = true、hasUsage = false。
+ */
 data class DayUsage(
     val date: LocalDate,
     val cost: Double,
     val tokens: Long,
     val activeSeconds: Long,
+    val present: Boolean = true,
 ) {
     val hasUsage: Boolean get() = tokens > 0 || cost > 0.0
 }
@@ -53,15 +60,8 @@ object YearAgg {
     fun build(usage: Usage, endDate: LocalDate, zone: ZoneId = ZoneId.systemDefault()): YearData {
         val start = endDate.minusDays((DAYS - 1).toLong())
 
-        val cost = HashMap<LocalDate, Double>()
-        val tokens = HashMap<LocalDate, Long>()
-        for (bucket in usage.buckets) {
-            if (bucket.bucketStartMillis <= 0L) continue
-            val day = Instant.ofEpochMilli(bucket.bucketStartMillis).atZone(zone).toLocalDate()
-            if (day < start || day > endDate) continue
-            cost[day] = (cost[day] ?: 0.0) + bucket.estimatedCost
-            tokens[day] = (tokens[day] ?: 0L) + bucket.tokens
-        }
+        // 守卫与归日只由 BucketFold 写一份；窗口裁剪留在这一层。
+        val folded = BucketFold.byDay(usage.buckets, zone)
 
         val active = HashMap<LocalDate, Long>()
         for (session in usage.sessions) {
@@ -73,11 +73,15 @@ object YearAgg {
 
         val days = (0 until DAYS).map { offset ->
             val date = start.plusDays(offset.toLong())
+            val total = folded[date]
+            val activeSeconds = active[date] ?: 0L
             DayUsage(
                 date = date,
-                cost = cost[date] ?: 0.0,
-                tokens = tokens[date] ?: 0L,
-                activeSeconds = active[date] ?: 0L,
+                cost = total?.cost ?: 0.0,
+                tokens = total?.tokens ?: 0L,
+                activeSeconds = activeSeconds,
+                // 有 bucket 或会话就是真实的一天；即使值全 0 也不能标成缺失。
+                present = total != null || active.containsKey(date),
             )
         }
 

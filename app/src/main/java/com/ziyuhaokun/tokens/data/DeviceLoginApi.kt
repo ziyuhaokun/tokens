@@ -1,7 +1,6 @@
 package com.ziyuhaokun.tokens.data
 
 import android.os.Build
-import com.ziyuhaokun.tokens.data.UsageApiException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -10,9 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.IOException
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 /**
  * 浏览器登录（设备码流程），和 vibe-usage CLI 用同一套接口：
@@ -39,16 +36,9 @@ sealed interface DevicePollResult {
     data class Failed(val message: String) : DevicePollResult
 }
 
-/** 只做设备码这两步，和 UsageApi 共用同一个 OkHttpClient 与错误语义。 */
+/** 只做设备码这两步，和 UsageApi 共用同一份 client 策略与错误语义。 */
 class DeviceLoginApi(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
-        // 不跟重定向：deviceCode 就是换 apiKey 的凭据，不能被 307 转到别的主机去。
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build(),
+    private val client: OkHttpClient = HttpClients.login(),
 ) {
     suspend fun request(baseUrl: String, clientName: String, hostname: String): DeviceLoginRequest =
         withContext(Dispatchers.IO) {
@@ -108,20 +98,9 @@ class DeviceLoginApi(
         } catch (e: IllegalArgumentException) {
             throw UsageApiException.Decode("服务器地址无效，检查「API 地址」")
         }
-        val response = try {
-            client.newCall(request).awaitResponse()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            throw UsageApiException.Network((e.message ?: e::class.java.simpleName).take(120))
-        }
-        response.use { res ->
-            val text = res.readTextLimited()
-            if (res.code == 401) throw UsageApiException.Unauthorized
-            if (!res.isSuccessful) throw UsageApiException.Http(res.code, text)
-            return runCatching { JSONObject(text) }
-                .getOrElse { throw UsageApiException.Decode("响应不是 JSON") }
-        }
+        val text = executeText(request, client)
+        return runCatching { JSONObject(text) }
+            .getOrElse { throw UsageApiException.Decode("响应不是 JSON") }
     }
 
     companion object {

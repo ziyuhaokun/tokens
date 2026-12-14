@@ -28,7 +28,16 @@ object UsageAgg {
         val activeSeconds: Long = 0,
     )
 
-    data class TrendPoint(val label: String, val cost: Double, val tokens: Long)
+    /**
+     * 一个槽位。[present] 为 false 表示这里没有 bucket，是被补位出来的 0；
+     * 为 true 时即使是 0，也是真实数据。视图据此区分「缺数据」和「真的为 0」。
+     */
+    data class TrendPoint(
+        val label: String,
+        val cost: Double,
+        val tokens: Long,
+        val present: Boolean = true,
+    )
 
     fun totals(usage: Usage): Totals = Totals(
         cost = usage.buckets.sumOf { it.estimatedCost },
@@ -99,9 +108,6 @@ object UsageAgg {
         zone: ZoneId = ZoneId.systemDefault(),
         now: ZonedDateTime = ZonedDateTime.now(zone),
     ): List<TrendPoint> {
-        val cost = HashMap<Any, Double>()
-        val tokens = HashMap<Any, Long>()
-
         if (range.isHourly) {
             // 槽位按绝对小时生成，不按 LocalDateTime 拼 24 个格子：
             // 夏令时切换日会少一小时或多一小时，固定 24 槽不是丢数据就是造出假 0。
@@ -114,32 +120,30 @@ object UsageAgg {
             } else {
                 (23 downTo 0).map { end.minusSeconds(it * 3_600L) }
             }
-            for (bucket in usage.buckets) {
-                if (bucket.bucketStartMillis <= 0) continue
-                val key = Instant.ofEpochMilli(bucket.bucketStartMillis).truncatedTo(ChronoUnit.HOURS)
-                cost[key] = (cost[key] ?: 0.0) + bucket.estimatedCost
-                tokens[key] = (tokens[key] ?: 0L) + bucket.tokens
-            }
+            val folded = BucketFold.byHour(usage.buckets)
             return slots.map { slot ->
+                val total = folded[slot]
                 TrendPoint(
                     label = "%02d".format(slot.atZone(zone).hour),
-                    cost = cost[slot] ?: 0.0,
-                    tokens = tokens[slot] ?: 0L,
+                    cost = total?.cost ?: 0.0,
+                    tokens = total?.tokens ?: 0L,
+                    present = total != null,
                 )
             }
         }
 
         val days = range.days
-        for (bucket in usage.buckets) {
-            if (bucket.bucketStartMillis <= 0) continue
-            val key = Instant.ofEpochMilli(bucket.bucketStartMillis).atZone(zone).toLocalDate()
-            cost[key] = (cost[key] ?: 0.0) + bucket.estimatedCost
-            tokens[key] = (tokens[key] ?: 0L) + bucket.tokens
-        }
+        val folded = BucketFold.byDay(usage.buckets, zone)
         val today = now.toLocalDate()
         return (0 until days).map { offset ->
             val day: LocalDate = today.minusDays((days - 1 - offset).toLong())
-            TrendPoint("${day.monthValue}-${day.dayOfMonth}", cost[day] ?: 0.0, tokens[day] ?: 0L)
+            val total = folded[day]
+            TrendPoint(
+                label = "${day.monthValue}-${day.dayOfMonth}",
+                cost = total?.cost ?: 0.0,
+                tokens = total?.tokens ?: 0L,
+                present = total != null,
+            )
         }
     }
 }

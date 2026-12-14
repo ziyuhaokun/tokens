@@ -8,10 +8,10 @@ import com.ziyuhaokun.tokens.data.DEFAULT_BASE_URL
 import com.ziyuhaokun.tokens.data.DevicePollResult
 import com.ziyuhaokun.tokens.data.DeviceLoginRequest
 import com.ziyuhaokun.tokens.data.FreshnessPolicy
+import com.ziyuhaokun.tokens.data.LoadEvent
 import com.ziyuhaokun.tokens.data.Range
-import com.ziyuhaokun.tokens.data.StoredSettings
-import com.ziyuhaokun.tokens.data.TimeWindow
 import com.ziyuhaokun.tokens.data.Usage
+import com.ziyuhaokun.tokens.data.UsageLoadMachine
 import com.ziyuhaokun.tokens.data.UsageRepository
 import com.ziyuhaokun.tokens.widget.WidgetSync
 import kotlinx.coroutines.Job
@@ -67,66 +67,93 @@ class DashboardViewModel(
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state.asStateFlow()
 
-    private var settings: StoredSettings? = null
-    private var inflight: Job? = null
     private var saveJob: Job? = null
     private var loginJob: Job? = null
-    private var lastLoadedAt = 0L
 
     /** 当前要看的范围。同步更新，避免「切范围后立刻点刷新」拉到旧范围。 */
     private var currentRange: Range = Range.D7
 
+    private val machine = UsageLoadMachine(
+        settings = repository.settings,
+        cached = { stored, window -> repository.cached(currentRange, stored, window) },
+        load = { stored, window -> repository.load(currentRange, stored, window) },
+        freshness = FRESHNESS,
+        now = now,
+        scope = viewModelScope,
+        onEvent = ::reduce,
+        // 保持 Dashboard 原来的口径：只有「缓存回退并且有数据」才标 stale。
+        staleOf = { snapshot, _ -> snapshot.fromCache && snapshot.usage != null },
+        hasData = { _state.value.usage != null },
+    )
+
     init {
-        viewModelScope.launch {
-            repository.settings.collect { stored ->
-                val previous = settings
-                settings = stored
+        machine.start()
+    }
 
-                if (!stored.configured) {
-                    inflight?.cancel()
-                    lastLoadedAt = 0L
-                    _state.update {
-                        it.copy(
-                            ready = true,
-                            configured = false,
-                            baseUrl = stored.baseUrl,
-                            usage = null,
-                            fetchedAt = null,
-                            error = null,
-                            stale = false,
-                            loading = false,
-                            saveError = if (stored.serverAddressInvalid) {
-                                "服务器地址无效，请重新配置"
-                            } else {
-                                it.saveError
-                            },
-                        )
-                    }
-                    return@collect
-                }
+    private fun reduce(event: LoadEvent) {
+        when (event) {
+            is LoadEvent.SettingsUpdated -> _state.update {
+                it.copy(ready = true, configured = true, baseUrl = event.settings.baseUrl)
+            }
 
-                // 只有「换了账号 / 服务器」才重新拉：改主题、改字号不该触发请求。
-                val identityChanged = previous == null || previous.cacheScope != stored.cacheScope
-                if (identityChanged) {
-                    if (previous == null) currentRange = stored.range
-                    // 换账号：先清掉旧账号的数字，再读新账号的缓存。
-                    _state.update {
-                        it.copy(
-                            ready = true,
-                            configured = true,
-                            baseUrl = stored.baseUrl,
-                            range = currentRange,
-                            usage = null,
-                            fetchedAt = null,
-                            loading = true,
-                            error = null,
-                            stale = false,
-                        )
-                    }
-                    switchTo(currentRange)
-                } else {
-                    _state.update { it.copy(ready = true, configured = true, baseUrl = stored.baseUrl) }
+            is LoadEvent.IdentityChanged -> {
+                if (event.first) currentRange = event.settings.range
+                // 换账号：先清掉旧账号的数字，再读新账号的缓存（机器随后发 Cache）。
+                _state.update {
+                    it.copy(
+                        ready = true,
+                        configured = true,
+                        baseUrl = event.settings.baseUrl,
+                        range = currentRange,
+                        usage = null,
+                        fetchedAt = null,
+                        loading = true,
+                        error = null,
+                        stale = false,
+                    )
                 }
+            }
+
+            is LoadEvent.Clearing -> _state.update {
+                it.copy(
+                    ready = true,
+                    configured = false,
+                    baseUrl = event.settings.baseUrl,
+                    usage = null,
+                    fetchedAt = null,
+                    error = null,
+                    stale = false,
+                    loading = false,
+                    saveError = if (event.settings.serverAddressInvalid) {
+                        "服务器地址无效，请重新配置"
+                    } else {
+                        it.saveError
+                    },
+                )
+            }
+
+            is LoadEvent.Cache -> _state.update {
+                it.copy(
+                    ready = true,
+                    range = currentRange,
+                    usage = event.usage,
+                    fetchedAt = event.fetchedAt,
+                    stale = event.usage != null,
+                    error = null,
+                    loading = true,
+                )
+            }
+
+            is LoadEvent.Loading -> _state.update { it.copy(loading = true) }
+
+            is LoadEvent.Result -> _state.update {
+                it.copy(
+                    loading = false,
+                    usage = event.usage ?: it.usage,
+                    fetchedAt = event.fetchedAt ?: it.fetchedAt,
+                    error = event.error,
+                    stale = event.stale,
+                )
             }
         }
     }
@@ -134,24 +161,21 @@ class DashboardViewModel(
     fun selectRange(range: Range) {
         if (range == currentRange) return
         viewModelScope.launch { repository.saveRange(range) }
-        switchTo(range)
+        currentRange = range
+        machine.load()
     }
 
     fun refresh() {
-        val stored = settings ?: return
-        if (!stored.configured) return
-        val range = currentRange
-        inflight?.cancel()
-        // range 一起写上：上一次 switchTo 可能还没来得及把它写进 state 就被取消了。
+        if (!_state.value.ready || !_state.value.configured) return
         // 旧错误同时清掉：重试期间不该还挂着上一次失败的原因。
-        _state.update { it.copy(loading = true, range = range, error = null) }
-        inflight = viewModelScope.launch { fetch(range, stored) }
+        _state.update { it.copy(loading = true, range = currentRange, error = null) }
+        machine.refresh()
     }
 
     /** 回到前台：刚拉过（1 分钟内）或正在拉就不重复请求。 */
     fun onResume() {
-        if (inflight?.isActive == true) return
-        if (FRESHNESS.isFresh(now(), lastLoadedAt)) return
+        if (machine.isLoading()) return
+        if (machine.isFresh()) return
         refresh()
     }
 
@@ -179,11 +203,13 @@ class DashboardViewModel(
      */
     fun startBrowserLogin() {
         if (loginJob?.isActive == true) return
-        val stored = settings ?: return
+        val current = _state.value
+        // 设置流还没到：拿不到服务器地址，等它到了再让用户点。
+        if (!current.ready) return
         _state.update { it.copy(login = LoginPhase.Starting, saveError = null) }
         loginJob = viewModelScope.launch {
             val request = try {
-                repository.requestDeviceLogin(stored.baseUrl)
+                repository.requestDeviceLogin(current.baseUrl)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -197,11 +223,11 @@ class DashboardViewModel(
                         userCode = request.userCode,
                         verificationUri = request.verificationUri,
                         expiresAt = expiresAt,
-                        baseUrl = stored.baseUrl,
+                        baseUrl = current.baseUrl,
                     ),
                 )
             }
-            pollUntilApproved(stored.baseUrl, request, expiresAt)
+            pollUntilApproved(current.baseUrl, request, expiresAt)
         }
     }
 
@@ -261,7 +287,7 @@ class DashboardViewModel(
     fun signOut() {
         // 当前 UI 下登录/保存只出现在未配置引导页，退出只在已配置设置页；
         // 这里仍一并取消，防止以后加入口后出现「退出后账号又写回来」。
-        inflight?.cancel()
+        machine.cancel()
         loginJob?.cancel()
         loginJob = null
         saveJob?.cancel()
@@ -270,53 +296,6 @@ class DashboardViewModel(
         viewModelScope.launch {
             repository.signOut()
             widgetSync.onCredentialsChanged(configured = false)
-        }
-    }
-
-    /** 切范围：先读该范围的缓存一起换上去（不闪空卡），再发请求。 */
-    private fun switchTo(range: Range) {
-        val stored = settings ?: return
-        currentRange = range
-        inflight?.cancel()
-        inflight = viewModelScope.launch {
-            // 先把缓存摆上去，再发请求；两处用同一个窗口，跨零点也不会错位。
-            val window = TimeWindow.now()
-            val cached = repository.cached(range, stored, window)
-            _state.update {
-                it.copy(
-                    ready = true,
-                    range = range,
-                    usage = cached?.usage,
-                    fetchedAt = cached?.fetchedAt,
-                    stale = cached != null,
-                    error = null,
-                    loading = true,
-                )
-            }
-            fetch(range, stored, window)
-        }
-    }
-
-    private suspend fun fetch(
-        range: Range,
-        stored: StoredSettings,
-        window: TimeWindow = TimeWindow.now(),
-    ) {
-        val result = repository.load(range, stored, window)
-        // 只有成功才算「刚拉过」。失败也计时的话，回前台会白白跳过 60 秒的重试窗口。
-        if (result.error == null) lastLoadedAt = now()
-        _state.update {
-            if (it.range != range) {
-                it
-            } else {
-                it.copy(
-                    loading = false,
-                    usage = result.usage ?: it.usage,
-                    fetchedAt = result.fetchedAt ?: it.fetchedAt,
-                    error = result.error,
-                    stale = result.fromCache && result.usage != null,
-                )
-            }
         }
     }
 

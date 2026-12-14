@@ -47,6 +47,7 @@ import com.ziyuhaokun.tokens.data.CurrencyChoice
 import com.ziyuhaokun.tokens.data.DEFAULT_CNY_PER_USD
 import com.ziyuhaokun.tokens.data.ReceiptLanguage
 import com.ziyuhaokun.tokens.data.ReceiptStyle
+import com.ziyuhaokun.tokens.data.SettingsChange
 import com.ziyuhaokun.tokens.data.UnitStyle
 import com.ziyuhaokun.tokens.widget.WidgetSize
 import com.ziyuhaokun.tokens.data.FontScaleChoice
@@ -62,17 +63,10 @@ fun SettingsScreen(
     settings: StoredSettings?,
     versionName: String,
     onBack: () -> Unit,
-    onThemeMode: (ThemeMode) -> Unit,
-    /** 和 [onThemeMode] 同一个动作，额外带上点击的屏幕坐标。 */
+    /** 普通设置项的唯一保存入口：界面只描述「改了什么」。 */
+    onChange: (SettingsChange) -> Unit,
+    /** 主题切换额外带上触点坐标：圆形揭开从这个点开始。 */
     onThemeModeAt: (ThemeMode, Offset) -> Unit,
-    onAccent: (AccentChoice) -> Unit,
-    onFontScale: (FontScaleChoice) -> Unit,
-    onMotion: (Boolean) -> Unit,
-    onCurrency: (CurrencyChoice) -> Unit,
-    onCnyPerUsd: (Double) -> Unit,
-    onUnits: (UnitStyle) -> Unit,
-    onReceiptStyle: (ReceiptStyle) -> Unit,
-    onReceiptLanguage: (ReceiptLanguage) -> Unit,
     /** 按当前样式 / 语言打一张小票看看。 */
     onPreviewReceipt: () -> Unit,
     /** 桌面支持从 App 里直接添加小组件时为 true。 */
@@ -124,7 +118,7 @@ fun SettingsScreen(
                 SegmentedRow(
                     options = ThemeMode.entries.map { it to it.label },
                     selected = settings?.themeMode ?: ThemeMode.SYSTEM,
-                    onSelect = onThemeMode,
+                    onSelect = { onChange(SettingsChange.Theme(it)) },
                     // 指尖位置：主题切换的圆形揭开从这个点开始。
                     onSelectAt = onThemeModeAt,
                 )
@@ -134,7 +128,7 @@ fun SettingsScreen(
                 SegmentedRow(
                     options = FontScaleChoice.entries.map { it to it.label },
                     selected = settings?.fontScale ?: FontScaleChoice.STANDARD,
-                    onSelect = onFontScale,
+                    onSelect = { onChange(SettingsChange.FontScale(it)) },
                 )
             }
             HairlineDivider()
@@ -142,7 +136,7 @@ fun SettingsScreen(
                 SegmentedRow(
                     options = listOf(true to "完整", false to "精简"),
                     selected = settings?.motion ?: true,
-                    onSelect = onMotion,
+                    onSelect = { onChange(SettingsChange.Motion(it)) },
                 )
             }
         }
@@ -154,7 +148,7 @@ fun SettingsScreen(
             SettingsRow("强调色") {
                 AccentRow(
                     selected = settings?.accent ?: AccentChoice.MONO,
-                    onSelect = onAccent,
+                    onSelect = { onChange(SettingsChange.Accent(it)) },
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -175,7 +169,7 @@ fun SettingsScreen(
                 SegmentedRow(
                     options = CurrencyChoice.entries.map { it to it.label },
                     selected = currency,
-                    onSelect = onCurrency,
+                    onSelect = { onChange(SettingsChange.Currency(it)) },
                 )
             }
             if (currency == CurrencyChoice.CNY) {
@@ -183,7 +177,7 @@ fun SettingsScreen(
                 SettingsRow("汇率") {
                     RateField(
                         rate = settings?.cnyPerUsd ?: DEFAULT_CNY_PER_USD,
-                        onCommit = onCnyPerUsd,
+                        onCommit = { onChange(SettingsChange.CnyPerUsd(it)) },
                     )
                 }
             }
@@ -192,7 +186,7 @@ fun SettingsScreen(
                 SegmentedRow(
                     options = UnitStyle.entries.map { it to it.label },
                     selected = settings?.units ?: UnitStyle.EN,
-                    onSelect = onUnits,
+                    onSelect = { onChange(SettingsChange.Units(it)) },
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -229,7 +223,7 @@ fun SettingsScreen(
                     ReceiptStyleSwatch(
                         style = style,
                         selected = style == receiptStyle,
-                        onClick = { if (style != receiptStyle) onReceiptStyle(style) },
+                        onClick = { if (style != receiptStyle) onChange(SettingsChange.ReceiptStyle(style)) },
                     )
                 }
             }
@@ -239,7 +233,7 @@ fun SettingsScreen(
                 SegmentedRow(
                     options = ReceiptLanguage.entries.map { it to it.label },
                     selected = settings?.receiptLanguage ?: ReceiptLanguage.MIXED,
-                    onSelect = onReceiptLanguage,
+                    onSelect = { onChange(SettingsChange.ReceiptLanguage(it)) },
                 )
             }
             HairlineDivider()

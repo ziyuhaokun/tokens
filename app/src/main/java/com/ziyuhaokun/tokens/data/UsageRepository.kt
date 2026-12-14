@@ -79,7 +79,7 @@ class UsageRepository(
     }
 
     /** 当前时间范围会影响下次拉哪一档，留在用量仓库里。外观设置直接走 [SettingsStore]。 */
-    suspend fun saveRange(range: Range) = store.saveRange(range)
+    suspend fun saveRange(range: Range) = store.save(SettingsChange.TimeRange(range))
 
     suspend fun clearCache() = cache.clearAll()
 

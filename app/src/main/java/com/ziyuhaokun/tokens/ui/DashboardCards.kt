@@ -48,7 +48,7 @@ internal fun HeroCard(
     onPrint: () -> Unit,
 ) {
     val nf = LocalNumberFormats.current
-    val (integer, _) = nf.moneyParts(totals.cost)
+    val parts = nf.moneyParts(totals.cost)
     SoftCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardLabel("近期消耗")
@@ -70,7 +70,8 @@ internal fun HeroCard(
             isExtraLargeText() -> 32.sp
             else -> 38.sp
         }
-        val stacked = large || integer.length >= 7
+        // 折行阈值保持含货币符号的旧口径，字号档位不因 C4 改变。
+        val stacked = large || (parts.symbol + parts.integer).length >= 7
         if (stacked) {
             AnimatedBigMoney(cost = totals.cost, size = moneySize)
             SmallLabel("预估费用")
@@ -116,10 +117,11 @@ internal fun HeroCard(
 private fun AnimatedBigMoney(cost: Double, size: TextUnit) {
     val nf = LocalNumberFormats.current
     val shown = rememberCountUp(target = cost)
-    val (integer, decimals) = nf.moneyParts(shown)
+    val shownParts = nf.moneyParts(shown)
     BigMoney(
-        integer = integer,
-        decimals = decimals,
+        integer = shownParts.integer,
+        decimals = shownParts.decimals,
+        symbol = shownParts.symbol,
         size = size,
         sizing = nf.moneyParts(cost),
         modifier = Modifier.semantics { contentDescription = nf.money(cost) },
